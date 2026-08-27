@@ -597,9 +597,10 @@ const OS_ICON = osIconSvg();
 const TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: '&#9776;' },
   { key: 'masuk', label: 'Masuk', icon: '&#128230;' },
-  { key: 'ht', label: 'Proses HT', icon: '&#128293;' },
+  { key: 'ht', label: 'HT', icon: '&#128293;' },
+  { key: 'repair', label: 'Repair', icon: '&#128296;' },
   { key: 'kirim', label: 'Kirim', icon: '&#128666;' },
-  { key: 'os', label: 'OS Kirim', icon: OS_ICON },
+  { key: 'os', label: 'OS', icon: OS_ICON },
   { key: 'stok', label: 'Stok', icon: palletIconSvg() },
 ];
 
@@ -620,16 +621,18 @@ const state = {
   wsPoMasuk: [],      // po_masuk (same table WS uses -- shared "PO dari marketing")
 
   // WH's own data
-  stokAwal: {},       // { nama: { ukuran, qty, reject_qty } }
+  stokAwal: {},       // { nama: { ukuran, qtyBelumRepair, qtySiapKirim, reject } }
   htProses: [],
+  repairProses: [],
   pengiriman: [],
-  siapKirim: {},       // { nama: qty }
+  siapKirim: {},       // { nama: qty } -- "siap kirim langsung tanpa repair"
 
-  dateFilter: { ht: '', kirim: '' },
-  editing: { ht: null, kirim: null },
-  reportOpen: { ht: false, kirim: false, os: false, masuk: false },
+  dateFilter: { ht: '', repair: '', kirim: '' },
+  editing: { ht: null, repair: null, kirim: null },
+  reportOpen: { ht: false, repair: false, kirim: false, os: false, masuk: false },
   reportRange: {
     ht: { from: firstDayOfMonthISO(), to: todayISO() },
+    repair: { from: firstDayOfMonthISO(), to: todayISO() },
     kirim: { from: firstDayOfMonthISO(), to: todayISO() },
     os: { to: todayISO() },
     masuk: { from: firstDayOfMonthISO(), to: todayISO() },
@@ -710,12 +713,13 @@ async function initPin() {
 async function initStore() {
   try {
     const [{ data: keluarRows }, { data: produksiRows }, { data: poRows },
-           { data: stokAwalRows }, { data: htRows }, { data: pengirimanRows }, { data: siapKirimRows }] = await Promise.all([
+           { data: stokAwalRows }, { data: htRows }, { data: repairRows }, { data: pengirimanRows }, { data: siapKirimRows }] = await Promise.all([
       sb.from('pallet_keluar').select('*'),
       sb.from('produksi').select('*').eq('sumber', 'subcont'),
       sb.from('po_masuk').select('*'),
       sb.from('wh_stok_awal').select('*'),
       sb.from('wh_ht_proses').select('*'),
+      sb.from('wh_repair_proses').select('*'),
       sb.from('wh_pengiriman').select('*'),
       sb.from('wh_siap_kirim').select('*'),
     ]);
@@ -723,8 +727,9 @@ async function initStore() {
     state.wsSubcont = (produksiRows || []).map(dbToWsSubcont);
     state.wsPoMasuk = (poRows || []).map(dbToWsPo);
     state.stokAwal = {};
-    (stokAwalRows || []).forEach((r) => { state.stokAwal[r.nama] = { ukuran: r.ukuran || '', qty: r.qty || 0, reject: r.reject_qty || 0 }; });
+    (stokAwalRows || []).forEach((r) => { state.stokAwal[r.nama] = mapStokAwalRow(r); });
     state.htProses = (htRows || []).map(dbToHt).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1));
+    state.repairProses = (repairRows || []).map(dbToRepair).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1));
     state.pengiriman = (pengirimanRows || []).map(dbToPengiriman).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1));
     state.siapKirim = {};
     (siapKirimRows || []).forEach((r) => { state.siapKirim[r.nama] = r.qty || 0; });
@@ -733,6 +738,10 @@ async function initStore() {
   }
   render();
   connectRealtime();
+}
+
+function mapStokAwalRow(r) {
+  return { ukuran: r.ukuran || '', qtyBelumRepair: r.qty || 0, qtySiapKirim: r.qty_siap_kirim || 0, reject: r.reject_qty || 0 };
 }
 
 async function loadAppData() {
@@ -752,6 +761,9 @@ function connectRealtime() {
     .subscribe();
   sb.channel('wh_ht_proses-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'wh_ht_proses' }, () => { refetchAndRender('htProses'); })
+    .subscribe();
+  sb.channel('wh_repair_proses-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'wh_repair_proses' }, () => { refetchAndRender('repairProses'); })
     .subscribe();
   sb.channel('wh_pengiriman-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'wh_pengiriman' }, () => { refetchAndRender('pengiriman'); })
@@ -774,9 +786,10 @@ async function refetchAndRender(which) {
     else if (which === 'wsSubcont') { const { data } = await sb.from('produksi').select('*').eq('sumber', 'subcont'); state.wsSubcont = (data || []).map(dbToWsSubcont); }
     else if (which === 'wsPoMasuk') { const { data } = await sb.from('po_masuk').select('*'); state.wsPoMasuk = (data || []).map(dbToWsPo); }
     else if (which === 'htProses') { const { data } = await sb.from('wh_ht_proses').select('*'); state.htProses = (data || []).map(dbToHt).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1)); }
+    else if (which === 'repairProses') { const { data } = await sb.from('wh_repair_proses').select('*'); state.repairProses = (data || []).map(dbToRepair).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1)); }
     else if (which === 'pengiriman') { const { data } = await sb.from('wh_pengiriman').select('*'); state.pengiriman = (data || []).map(dbToPengiriman).sort((a, b) => (a.loggedAt < b.loggedAt ? 1 : -1)); }
     else if (which === 'siapKirim') { const { data } = await sb.from('wh_siap_kirim').select('*'); state.siapKirim = {}; (data || []).forEach((r) => { state.siapKirim[r.nama] = r.qty || 0; }); }
-    else if (which === 'stokAwal') { const { data } = await sb.from('wh_stok_awal').select('*'); state.stokAwal = {}; (data || []).forEach((r) => { state.stokAwal[r.nama] = { ukuran: r.ukuran || '', qty: r.qty || 0, reject: r.reject_qty || 0 }; }); }
+    else if (which === 'stokAwal') { const { data } = await sb.from('wh_stok_awal').select('*'); state.stokAwal = {}; (data || []).forEach((r) => { state.stokAwal[r.nama] = mapStokAwalRow(r); }); }
   } catch (e) { console.error('refetchAndRender', which, e); }
   render();
 }
@@ -791,9 +804,11 @@ function dbToWsSubcont(row) {
 function dbToWsPo(row) {
   return { id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0, tglKirim: row.tgl_kirim || '' };
 }
+const HT_CHAMBERS = ['KD1', 'KD2', 'KD Kontainer'];
 function htToDb(r) {
   return {
     id: r.id, tanggal: r.tanggal, nama: r.nama, ukuran: r.ukuran || '', qty: Number(r.qty) || 0,
+    chamber: r.chamber || 'KD1', reject_qty: Number(r.reject) || 0,
     catatan: r.catatan || '', logged_at: r.loggedAt || new Date().toISOString(),
     created_by: r.created_by || (state.account ? state.account.nama : ''),
     updated_by: r.updated_by || (state.account ? state.account.nama : ''),
@@ -802,6 +817,23 @@ function htToDb(r) {
 function dbToHt(row) {
   return {
     id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0,
+    chamber: row.chamber || 'KD1', reject: row.reject_qty || 0,
+    catatan: row.catatan || '', loggedAt: row.logged_at || '', created_by: row.created_by || '', updated_by: row.updated_by || '',
+  };
+}
+function repairToDb(r) {
+  return {
+    id: r.id, tanggal: r.tanggal, nama: r.nama, ukuran: r.ukuran || '', qty: Number(r.qty) || 0,
+    reject_qty: Number(r.reject) || 0,
+    catatan: r.catatan || '', logged_at: r.loggedAt || new Date().toISOString(),
+    created_by: r.created_by || (state.account ? state.account.nama : ''),
+    updated_by: r.updated_by || (state.account ? state.account.nama : ''),
+  };
+}
+function dbToRepair(row) {
+  return {
+    id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0,
+    reject: row.reject_qty || 0,
     catatan: row.catatan || '', loggedAt: row.logged_at || '', created_by: row.created_by || '', updated_by: row.updated_by || '',
   };
 }
@@ -822,43 +854,65 @@ function dbToPengiriman(row) {
   };
 }
 
-// ---------------- Core aggregation: per-customer WH pipeline ----------------
-// masuk        = WS's own-production shipments (pallet_keluar) + subcont production (produksi where sumber='subcont')
-// stokAwal     = one-time WH baseline (qty + reject) set in Settings -> Stok Awal
-// htProses     = total pallets logged through Heat Treatment (informational stage log)
-// pengiriman   = shipments to the end customer, with its own reject sub-count
-// stokAkhir    = stokAwal.qty + masuk - pengiriman.qty - (stokAwal.reject + pengiriman.reject)
-// poMasuk      = SAME po_masuk table WS uses (entered once by marketing)
-// osKirim      = poMasuk - pengiriman.qty  (shortfall still owed to the end customer)
-// siapKirim    = a manually-marked subset of stokAkhir that's ready to ship out
+// ---------------- Core aggregation: per-customer WH pipeline (v2) ----------------
+// Alur: Masuk (WS+subcont) -> [pool: Stok Belum Repair/Finishing] -> Proses
+// Repair/Finishing (opsional) -> [pool: Stok Siap Kirim] -> Kirim -> OS Kirim.
+// Proses HT TIDAK memindahkan stok antar pool (tidak wajib) -- ia hanya
+// sebuah log/treatment yang dilakukan pada pallet yang masih ada di pool
+// "Belum Repair"; reject yang ditemukan saat HT tetap mengurangi pool itu.
+// Reject juga bisa terjadi saat Repair/Finishing (mengurangi total, tidak
+// pernah lanjut ke pool Siap Kirim) dan saat Pengiriman.
+//
+//   stokBelumRepair = stokAwal.qtyBelumRepair + totalMasuk
+//                     - totalRepairQty - rejectHT - rejectRepair - siapKirimLangsung
+//   stokSiapKirim   = stokAwal.qtySiapKirim + totalRepairQty + siapKirimLangsung
+//                     - totalKirim - rejectKirim
+//   osKirim         = poMasuk (tabel sama dgn WS) - totalKirim
+//
+// `siapKirimLangsung` (wh_siap_kirim, per customer) adalah penanda manual
+// untuk pallet yang loncat dari "Belum Repair" langsung ke "Siap Kirim"
+// tanpa transaksi Repair/Finishing.
 function computeWhAggregates() {
   const map = {};
   const touch = (nama, ukuran) => {
     const key = normKey(nama);
     if (!key) return null;
-    if (!map[key]) map[key] = { nama, ukuran: ukuran || '', masukWs: 0, masukSubcont: 0, htProses: 0, pengiriman: 0, rejectKirim: 0, poMasuk: 0 };
+    if (!map[key]) map[key] = {
+      nama, ukuran: ukuran || '', masukWs: 0, masukSubcont: 0,
+      htQty: 0, htReject: 0, repairQty: 0, repairReject: 0,
+      pengiriman: 0, rejectKirim: 0, poMasuk: 0,
+    };
     else if (ukuran && !map[key].ukuran) map[key].ukuran = ukuran;
     return key;
   };
   Object.keys(state.stokAwal).forEach((nama) => touch(nama, state.stokAwal[nama].ukuran));
   state.wsKeluar.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukWs += Number(r.qty) || 0; });
   state.wsSubcont.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukSubcont += Number(r.qty) || 0; });
-  state.htProses.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].htProses += Number(r.qty) || 0; });
+  state.htProses.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].htQty += Number(r.qty) || 0; map[k].htReject += Number(r.reject) || 0; } });
+  state.repairProses.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].repairQty += Number(r.qty) || 0; map[k].repairReject += Number(r.reject) || 0; } });
   state.pengiriman.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].pengiriman += Number(r.qty) || 0; map[k].rejectKirim += Number(r.reject) || 0; } });
   state.wsPoMasuk.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].poMasuk += Number(r.qty) || 0; });
 
   return Object.values(map).map((it) => {
     const key = normKey(it.nama);
-    const baseline = state.stokAwal[Object.keys(state.stokAwal).find((k) => normKey(k) === key)] || { qty: 0, reject: 0 };
+    const baselineKey = Object.keys(state.stokAwal).find((k) => normKey(k) === key);
+    const baseline = baselineKey ? state.stokAwal[baselineKey] : { qtyBelumRepair: 0, qtySiapKirim: 0, reject: 0 };
     const totalMasuk = it.masukWs + it.masukSubcont;
-    const totalReject = (baseline.reject || 0) + it.rejectKirim;
-    const stokAkhir = (baseline.qty || 0) + totalMasuk - it.pengiriman - totalReject;
-    const siapKirimRaw = state.siapKirim[it.nama] || 0;
-    const siapKirim = Math.max(0, Math.min(siapKirimRaw, Math.max(stokAkhir, 0)));
-    const belumSiap = Math.max(stokAkhir, 0) - siapKirim;
+    const siapKirimLangsungRaw = state.siapKirim[it.nama] || 0;
+
+    const stokBelumRepairSebelumLangsung = (baseline.qtyBelumRepair || 0) + totalMasuk - it.repairQty - it.htReject - it.repairReject;
+    const siapKirimLangsung = Math.max(0, Math.min(siapKirimLangsungRaw, Math.max(stokBelumRepairSebelumLangsung, 0)));
+    const stokBelumRepair = stokBelumRepairSebelumLangsung - siapKirimLangsung;
+
+    const totalReject = (baseline.reject || 0) + it.htReject + it.repairReject + it.rejectKirim;
+    const stokSiapKirim = (baseline.qtySiapKirim || 0) + it.repairQty + siapKirimLangsung - it.pengiriman - it.rejectKirim;
+
     return Object.assign({}, it, {
-      stokAwalQty: baseline.qty || 0, stokAwalReject: baseline.reject || 0,
-      totalMasuk, totalReject, stokAkhir, siapKirim, belumSiap,
+      stokAwalBelumRepair: baseline.qtyBelumRepair || 0,
+      stokAwalSiapKirim: baseline.qtySiapKirim || 0,
+      stokAwalReject: baseline.reject || 0,
+      totalMasuk, totalReject,
+      stokBelumRepair, siapKirimLangsung, stokSiapKirim,
       osKirim: it.poMasuk - it.pengiriman,
     });
   });
@@ -903,6 +957,30 @@ async function deleteHt(id) {
   if (error) console.error('deleteHt', error);
 }
 
+// ---------------- Proses Repair/Finishing ----------------
+async function addRepair(record) {
+  const row = Object.assign({ id: uid(), loggedAt: new Date().toISOString(), created_by: state.account.nama, updated_by: state.account.nama }, record);
+  state.repairProses = [row, ...state.repairProses];
+  render();
+  const { error } = await sb.from('wh_repair_proses').insert(repairToDb(row));
+  if (error) console.error('addRepair', error);
+}
+async function updateRepair(id, record) {
+  const existing = state.repairProses.find((r) => r.id === id) || {};
+  const row = Object.assign({}, existing, record, { id, loggedAt: new Date().toISOString(), created_by: existing.created_by, updated_by: state.account.nama });
+  state.repairProses = state.repairProses.map((r) => (r.id === id ? row : r));
+  state.editing.repair = null;
+  render();
+  const { error } = await sb.from('wh_repair_proses').update(repairToDb(row)).eq('id', id);
+  if (error) console.error('updateRepair', error);
+}
+async function deleteRepair(id) {
+  state.repairProses = state.repairProses.filter((r) => r.id !== id);
+  render();
+  const { error } = await sb.from('wh_repair_proses').delete().eq('id', id);
+  if (error) console.error('deleteRepair', error);
+}
+
 // ---------------- Pengiriman ----------------
 async function addPengiriman(record) {
   const row = Object.assign({ id: uid(), loggedAt: new Date().toISOString(), created_by: state.account.nama, updated_by: state.account.nama }, record);
@@ -931,7 +1009,10 @@ async function deletePengiriman(id) {
 async function setSiapKirim(nama, qty) {
   const agg = computeWhAggregates();
   const item = agg.find((r) => r.nama === nama);
-  const maxQty = item ? Math.max(item.stokAkhir, 0) : 0;
+  // Available pool for "siap kirim langsung" = current Stok Belum Repair PLUS
+  // whatever's already marked as siap-kirim-langsung (since raising the mark
+  // just re-splits the same pool, it isn't a brand new deduction).
+  const maxQty = item ? Math.max(item.stokBelumRepair + item.siapKirimLangsung, 0) : 0;
   const clamped = Math.max(0, Math.min(Number(qty) || 0, maxQty));
   const prev = state.siapKirim[nama];
   state.siapKirim = Object.assign({}, state.siapKirim, { [nama]: clamped });
@@ -948,20 +1029,21 @@ async function setSiapKirim(nama, qty) {
 }
 
 // ---------------- Stok Awal baseline (Settings) ----------------
-async function saveStokAwal(nama, qty, reject) {
+async function saveStokAwal(nama, qtyBelumRepair, qtySiapKirim, reject) {
   nama = (nama || '').trim();
   if (!nama) return { ok: false, message: 'Pilih atau ketik nama customer dulu.' };
   const known = getKnownCustomers().find((c) => normKey(c.n) === normKey(nama));
   const ukuran = known ? known.u : '';
-  const q = Math.max(0, Number(qty) || 0);
+  const qBelum = Math.max(0, Number(qtyBelumRepair) || 0);
+  const qSiap = Math.max(0, Number(qtySiapKirim) || 0);
   const rej = Math.max(0, Number(reject) || 0);
-  state.stokAwal = Object.assign({}, state.stokAwal, { [nama]: { ukuran, qty: q, reject: rej } });
+  state.stokAwal = Object.assign({}, state.stokAwal, { [nama]: { ukuran, qtyBelumRepair: qBelum, qtySiapKirim: qSiap, reject: rej } });
   render();
   const { error } = await sb.from('wh_stok_awal').upsert({
-    nama, ukuran, qty: q, reject_qty: rej, updated_by: state.account ? state.account.nama : '',
+    nama, ukuran, qty: qBelum, qty_siap_kirim: qSiap, reject_qty: rej, updated_by: state.account ? state.account.nama : '',
   }, { onConflict: 'nama' });
   if (error) { console.error('saveStokAwal', error); return { ok: false, message: 'Gagal menyimpan: ' + error.message }; }
-  return { ok: true, message: 'Saldo awal ' + nama + ' tersimpan.' };
+  return { ok: true, message: 'Stok awal ' + nama + ' tersimpan.' };
 }
 
 // ---------------- Simple customer picker (datalist-based, no hardcoded DB) ----------------
@@ -1137,6 +1219,7 @@ function renderTabContent() {
     case 'dashboard': return renderDashboardTab();
     case 'masuk': return renderMasukTab();
     case 'ht': return renderHtTab();
+    case 'repair': return renderRepairTab();
     case 'kirim': return renderKirimTab();
     case 'os': return renderOsTab();
     case 'stok': return renderStokTab();
@@ -1155,6 +1238,7 @@ function bindShellEvents() {
     case 'dashboard': bindDashboardEvents(); break;
     case 'masuk': bindMasukEvents(); break;
     case 'ht': bindHtEvents(); break;
+    case 'repair': bindRepairEvents(); break;
     case 'kirim': bindKirimEvents(); break;
     case 'os': bindOsEvents(); break;
     case 'stok': bindStokEvents(); break;
@@ -1167,8 +1251,8 @@ function bindShellEvents() {
 function renderDashboardTab() {
   const agg = computeWhAggregates();
   const today = todayISO();
-  const totalStokAkhir = agg.reduce((s, r) => s + Math.max(r.stokAkhir, 0), 0);
-  const totalBelumSiap = agg.reduce((s, r) => s + r.belumSiap, 0);
+  const totalBelumRepair = agg.reduce((s, r) => s + Math.max(r.stokBelumRepair, 0), 0);
+  const totalSiapKirim = agg.reduce((s, r) => s + Math.max(r.stokSiapKirim, 0), 0);
   const totalOsKirim = agg.filter((r) => r.osKirim > 0).reduce((s, r) => s + r.osKirim, 0);
   const itemOsKirim = agg.filter((r) => r.osKirim > 0).length;
   const masukHariIni = state.wsKeluar.filter((r) => r.tanggal === today).reduce((s, r) => s + r.qty, 0)
@@ -1183,13 +1267,13 @@ function renderDashboardTab() {
         '<div class="dashboard-greeting-sub">Hari ini ' + fullDateLabelToday() + '</div>' +
       '</div>' +
       '<div class="stat-grid">' +
-        statCard('stok', 'Stok Akhir', fmtNum(totalStokAkhir), 'pcs', 'good', palletIconSvg(), fmtNum(totalBelumSiap) + ' pcs belum siap kirim') +
+        statCard('stok', 'Siap Kirim', fmtNum(totalSiapKirim), 'pcs', 'good', palletIconSvg(), fmtNum(totalBelumRepair) + ' pcs belum repair/finishing') +
         statCard('os', 'OS Kirim', fmtNum(totalOsKirim), 'pcs', 'danger', OS_ICON, itemOsKirim + ' customer belum terkirim penuh') +
         statCard('masuk', 'Masuk Hari Ini', fmtNum(masukHariIni), 'pcs', 'neutral', '&#128230;', 'dari WS + subcont') +
         statCard('kirim', 'Kirim Hari Ini', fmtNum(kirimHariIni), 'pcs', 'warn', '&#128666;', 'ke customer akhir') +
       '</div>' +
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">&#9888;</div><div><div class="card-title">Total Reject</div><div class="card-subtitle">Akumulasi reject dari stok awal &amp; pengiriman</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">&#9888;</div><div><div class="card-title">Total Reject</div><div class="card-subtitle">Akumulasi reject dari stok awal, HT, repair &amp; pengiriman</div></div></div>' +
         '<div class="wh-resume-grid"><div class="wh-resume-box warn"><div class="wh-resume-value">' + fmtNum(totalReject) + '</div><div class="wh-resume-label">Total Pallet Reject</div></div></div>' +
       '</div>' +
     '</div>'
@@ -1282,12 +1366,18 @@ function renderHtTab() {
   return (
     '<div class="tab-body">' +
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">&#128293;</div><div><div class="card-title">' + (isEdit ? 'Edit Proses HT' : 'Input Proses HT') + '</div><div class="card-subtitle">Pallet yang menjalani Heat Treatment</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">&#128293;</div><div><div class="card-title">' + (isEdit ? 'Edit Proses HT' : 'Input Proses HT') + '</div><div class="card-subtitle">Pallet yang menjalani Heat Treatment (tidak wajib untuk semua pallet)</div></div></div>' +
         (isEdit ? '<div class="edit-banner">Mengedit data &middot; <button type="button" id="ht-cancel-edit" class="btn-link" style="display:inline;padding:0;">Batal</button></div>' : '') +
         '<div class="form-grid">' +
           '<div class="field"><label class="field-label">Tanggal</label><input type="date" id="ht-tanggal" class="field-input" value="' + esc(isEdit ? editRecord.tanggal : todayISO()) + '"></div>' +
           customerFieldMarkup('ht-nama', isEdit ? editRecord.nama : '', isEdit ? editRecord.ukuran : '') +
+          '<div class="field"><label class="field-label">Chamber</label>' +
+            '<select id="ht-chamber" class="field-input">' +
+              HT_CHAMBERS.map((c) => '<option value="' + esc(c) + '"' + (isEdit && editRecord.chamber === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') +
+            '</select>' +
+          '</div>' +
           '<div class="field"><label class="field-label">Qty Proses HT (pcs)</label><input type="number" min="0" id="ht-qty" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.qty : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Qty Reject (pcs)</label><input type="number" min="0" id="ht-reject" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.reject : '') + '"></div>' +
           '<div class="field"><label class="field-label">Catatan</label><input id="ht-catatan" class="field-input" placeholder="Opsional" value="' + esc(isEdit ? editRecord.catatan : '') + '"></div>' +
           '<button type="button" id="ht-submit" class="btn-primary">' + (isEdit ? '&#10003; Simpan Perubahan' : '+ Simpan Proses HT') + '</button>' +
         '</div>' +
@@ -1298,7 +1388,7 @@ function renderHtTab() {
         '<div class="record-list">' + rows.map((r) => (
           '<div class="record-row">' +
             '<div class="record-main">' +
-              '<div class="record-name">' + esc(r.nama) + '</div>' +
+              '<div class="record-name">' + esc(r.nama) + ' <span class="type-tag produksi">' + esc(r.chamber || 'KD1') + '</span>' + (r.reject > 0 ? ' <span class="type-tag keluar">REJECT ' + fmtNum(r.reject) + '</span>' : '') + '</div>' +
               '<div class="record-meta">' + esc(r.ukuran || '-') + ' &middot; ' + fmtDate(r.tanggal) + '</div>' +
               '<div class="record-meta small">' + (actorLabel(r) || '-') + '</div>' +
               (r.catatan ? '<div class="record-note">' + esc(r.catatan) + '</div>' : '') +
@@ -1326,6 +1416,8 @@ function bindHtEvents() {
     const record = {
       tanggal: document.getElementById('ht-tanggal').value || todayISO(),
       nama: nama, ukuran: fieldUkuran('ht-nama'), qty: Number(qty),
+      chamber: document.getElementById('ht-chamber').value,
+      reject: Number(document.getElementById('ht-reject').value || 0),
       catatan: document.getElementById('ht-catatan').value,
     };
     if (state.editing.ht) updateHt(state.editing.ht, record);
@@ -1343,6 +1435,74 @@ function bindHtEvents() {
   if (dateFilter) dateFilter.addEventListener('change', () => { state.dateFilter.ht = dateFilter.value; render(); });
   const dateFilterClear = document.getElementById('ht-datefilter-clear');
   if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.dateFilter.ht = ''; render(); });
+}
+
+// ---------------- Proses Repair/Finishing ----------------
+function renderRepairTab() {
+  const isEdit = !!state.editing.repair;
+  const editRecord = isEdit ? state.repairProses.find((r) => r.id === state.editing.repair) : null;
+  const rows = filterByDate(state.repairProses, state.dateFilter.repair);
+  return (
+    '<div class="tab-body">' +
+      '<div class="card">' +
+        '<div class="card-head"><div class="card-head-icon">&#128296;</div><div><div class="card-title">' + (isEdit ? 'Edit Proses Repair/Finishing' : 'Input Proses Repair/Finishing') + '</div><div class="card-subtitle">Memindahkan pallet dari Stok Belum Repair ke Stok Siap Kirim</div></div></div>' +
+        (isEdit ? '<div class="edit-banner">Mengedit data &middot; <button type="button" id="repair-cancel-edit" class="btn-link" style="display:inline;padding:0;">Batal</button></div>' : '') +
+        '<div class="form-grid">' +
+          '<div class="field"><label class="field-label">Tanggal</label><input type="date" id="repair-tanggal" class="field-input" value="' + esc(isEdit ? editRecord.tanggal : todayISO()) + '"></div>' +
+          customerFieldMarkup('repair-nama', isEdit ? editRecord.nama : '', isEdit ? editRecord.ukuran : '') +
+          '<div class="field"><label class="field-label">Qty Selesai Repair (pcs)</label><input type="number" min="0" id="repair-qty" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.qty : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Qty Reject (pcs)</label><input type="number" min="0" id="repair-reject" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.reject : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Catatan</label><input id="repair-catatan" class="field-input" placeholder="Opsional" value="' + esc(isEdit ? editRecord.catatan : '') + '"></div>' +
+          '<button type="button" id="repair-submit" class="btn-primary">' + (isEdit ? '&#10003; Simpan Perubahan' : '+ Simpan Proses Repair') + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="list-title">Riwayat Repair/Finishing (' + state.repairProses.length + ')</div>' +
+      dateFilterMarkup('repair', state.dateFilter.repair) +
+      (rows.length === 0 ? emptyState('Belum ada data repair/finishing.') : (
+        '<div class="record-list">' + rows.map((r) => (
+          '<div class="record-row">' +
+            '<div class="record-main">' +
+              '<div class="record-name">' + esc(r.nama) + (r.reject > 0 ? ' <span class="type-tag keluar">REJECT ' + fmtNum(r.reject) + '</span>' : '') + '</div>' +
+              '<div class="record-meta">' + esc(r.ukuran || '-') + ' &middot; ' + fmtDate(r.tanggal) + '</div>' +
+              '<div class="record-meta small">' + (actorLabel(r) || '-') + '</div>' +
+              (r.catatan ? '<div class="record-note">' + esc(r.catatan) + '</div>' : '') +
+            '</div>' +
+            '<div class="record-qty good">' + fmtNum(r.qty) + '<span>pcs</span></div>' +
+            '<button type="button" class="record-edit" data-edit-repair="' + r.id + '">&#9998;</button>' +
+            '<button type="button" class="record-delete" data-remove-repair="' + r.id + '" data-label="' + esc('Repair ' + r.nama + ' (' + fmtNum(r.qty) + ' pcs)') + '">&#128465;</button>' +
+          '</div>'
+        )).join('') + '</div>'
+      )) +
+    '</div>'
+  );
+}
+function bindRepairEvents() {
+  bindCustomerField('repair-nama');
+  document.getElementById('repair-submit').addEventListener('click', () => {
+    const nama = fieldNama('repair-nama');
+    const qty = document.getElementById('repair-qty').value;
+    if (!nama || !qty) return;
+    const record = {
+      tanggal: document.getElementById('repair-tanggal').value || todayISO(),
+      nama: nama, ukuran: fieldUkuran('repair-nama'), qty: Number(qty),
+      reject: Number(document.getElementById('repair-reject').value || 0),
+      catatan: document.getElementById('repair-catatan').value,
+    };
+    if (state.editing.repair) updateRepair(state.editing.repair, record);
+    else addRepair(record);
+  });
+  const cancelBtn = document.getElementById('repair-cancel-edit');
+  if (cancelBtn) cancelBtn.addEventListener('click', () => { state.editing.repair = null; render(); });
+  document.querySelectorAll('[data-edit-repair]').forEach((btn) => {
+    btn.addEventListener('click', () => { state.editing.repair = btn.getAttribute('data-edit-repair'); render(); const card = document.querySelector('.card'); if (card) card.scrollIntoView({ behavior: 'smooth' }); });
+  });
+  document.querySelectorAll('[data-remove-repair]').forEach((btn) => {
+    btn.addEventListener('click', () => requestDelete('repair', btn.getAttribute('data-remove-repair'), btn.getAttribute('data-label')));
+  });
+  const dateFilter = document.getElementById('repair-datefilter');
+  if (dateFilter) dateFilter.addEventListener('change', () => { state.dateFilter.repair = dateFilter.value; render(); });
+  const dateFilterClear = document.getElementById('repair-datefilter-clear');
+  if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.dateFilter.repair = ''; render(); });
 }
 
 // ---------------- Pengiriman (Kirim) ----------------
@@ -1461,56 +1621,67 @@ function bindOsEvents() {
 // ---------------- Stok (Stok Akhir + Siap Kirim) ----------------
 function renderStokTab() {
   const agg = computeWhAggregates();
-  const rows = agg.filter((r) => r.totalMasuk > 0 || r.pengiriman > 0 || r.stokAwalQty !== 0).sort((a, b) => a.stokAkhir - b.stokAkhir);
-  const withStok = rows.filter((r) => r.stokAkhir > 0);
-  const habisRows = rows.filter((r) => r.stokAkhir <= 0);
-  const totalStok = withStok.reduce((s, r) => s + r.stokAkhir, 0);
-  const totalSiap = withStok.reduce((s, r) => s + r.siapKirim, 0);
-  const totalBelumSiap = withStok.reduce((s, r) => s + r.belumSiap, 0);
+  const rows = agg.filter((r) => r.totalMasuk > 0 || r.pengiriman > 0 || r.stokAwalBelumRepair !== 0 || r.stokAwalSiapKirim !== 0);
+  const totalBelumRepair = rows.reduce((s, r) => s + Math.max(r.stokBelumRepair, 0), 0);
+  const totalSiapKirim = rows.reduce((s, r) => s + Math.max(r.stokSiapKirim, 0), 0);
+  const totalReject = rows.reduce((s, r) => s + r.totalReject, 0);
+  const withBelumRepair = rows.filter((r) => r.stokBelumRepair > 0).sort((a, b) => a.nama.localeCompare(b.nama));
+  const withSiapKirim = rows.filter((r) => r.stokSiapKirim > 0).sort((a, b) => a.nama.localeCompare(b.nama));
   return (
     '<div class="tab-body">' +
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">' + palletIconSvg() + '</div><div><div class="card-title">Stok Palet Akhir</div><div class="card-subtitle">Stok Awal + Masuk &minus; Kirim &minus; Reject</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">' + palletIconSvg() + '</div><div><div class="card-title">Stok Palet WH</div><div class="card-subtitle">Dua pool: Belum Repair/Finishing &amp; Siap Kirim</div></div></div>' +
         '<div class="search-wrap"><input id="stok-search" class="field-input" placeholder="Cari nama customer..."></div>' +
-        '<div class="stat-strip"><div class="stat-pill">' + fmtNum(totalStok) + ' pcs total stok akhir</div><div class="stat-pill danger">' + habisRows.length + ' item stok habis</div></div>' +
-      '</div>' +
-      '<div id="stok-list">' + renderStokList(withStok, '') + '</div>' +
-      '<div class="card">' +
-        '<button type="button" id="stok-habis-toggle" class="btn-link">' + (state.stokHabisOpen ? '&#9650; Sembunyikan' : '&#9660; Tampilkan') + ' ' + habisRows.length + ' Item Stok Habis</button>' +
-        (state.stokHabisOpen ? '<div id="stok-habis-list">' + renderStokList(habisRows, '') + '</div>' : '') +
-      '</div>' +
-      '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">&#128666;</div><div><div class="card-title">Resume Siap Kirim</div></div></div>' +
-        '<div class="wh-resume-grid">' +
-          '<div class="wh-resume-box good"><div class="wh-resume-value">' + fmtNum(totalSiap) + '</div><div class="wh-resume-label">Siap Kirim</div></div>' +
-          '<div class="wh-resume-box warn"><div class="wh-resume-value">' + fmtNum(totalBelumSiap) + '</div><div class="wh-resume-label">Belum Siap</div></div>' +
+        '<div class="stat-strip">' +
+          '<div class="stat-pill">' + fmtNum(totalBelumRepair) + ' pcs belum repair</div>' +
+          '<div class="stat-pill good">' + fmtNum(totalSiapKirim) + ' pcs siap kirim</div>' +
+          '<div class="stat-pill danger">' + fmtNum(totalReject) + ' pcs reject</div>' +
         '</div>' +
       '</div>' +
+
+      '<div class="list-title">Stok Belum Repair/Finishing (' + withBelumRepair.length + ' customer)</div>' +
+      '<div id="stok-belumrepair-list">' + renderBelumRepairList(withBelumRepair, '') + '</div>' +
+
+      '<div class="list-title">Stok Siap Kirim (' + withSiapKirim.length + ' customer)</div>' +
+      '<div id="stok-siapkirim-list">' + renderSiapKirimList(withSiapKirim, '') + '</div>' +
     '</div>'
   );
 }
-function renderStokList(rows, q) {
+function renderBelumRepairList(rows, q) {
   const filtered = rows.filter((r) => r.nama.toLowerCase().indexOf(q.toLowerCase()) !== -1);
-  if (filtered.length === 0) return emptyState('Tidak ada data stok.');
-  return '<div class="record-list">' + filtered.map((r) => (
-    '<div class="record-row stok-row">' +
-      '<div class="record-row-top">' +
-        '<div class="record-main">' +
-          '<div class="record-name">' + esc(r.nama) + '</div>' +
-          '<div class="record-meta">' + esc(r.ukuran || '-') + (r.totalReject > 0 ? ' &middot; reject ' + fmtNum(r.totalReject) : '') + '</div>' +
-        '</div>' +
-        '<div class="record-qty ' + (r.stokAkhir > 0 ? 'good' : 'danger') + '">' + fmtNum(r.stokAkhir) + '<span>pcs</span></div>' +
-      '</div>' +
-      (r.stokAkhir > 0 ? (
-        '<div class="wh-row">' +
-          '<div class="wh-row-label">Siap Kirim</div>' +
-          '<div class="wh-row-controls">' +
-            '<input type="number" min="0" max="' + r.stokAkhir + '" class="wh-input" data-siap-nama="' + esc(r.nama) + '" value="' + r.siapKirim + '">' +
-            '<span class="wh-row-max">/ ' + fmtNum(r.stokAkhir) + ' pcs</span>' +
+  if (filtered.length === 0) return emptyState('Tidak ada stok belum repair/finishing.');
+  return '<div class="record-list">' + filtered.map((r) => {
+    const maxLangsung = Math.max(r.stokBelumRepair + r.siapKirimLangsung, 0);
+    return (
+      '<div class="record-row stok-row">' +
+        '<div class="record-row-top">' +
+          '<div class="record-main">' +
+            '<div class="record-name">' + esc(r.nama) + '</div>' +
+            '<div class="record-meta">' + esc(r.ukuran || '-') + (r.totalReject > 0 ? ' &middot; reject ' + fmtNum(r.totalReject) : '') + '</div>' +
           '</div>' +
-          '<div class="wh-row-belum ' + (r.belumSiap > 0 ? 'pending' : 'done') + '">' + (r.belumSiap > 0 ? 'Belum: ' + fmtNum(r.belumSiap) + ' pcs' : '&#10003; Semua siap kirim') + '</div>' +
-        '</div>'
-      ) : '') +
+          '<div class="record-qty good">' + fmtNum(r.stokBelumRepair) + '<span>pcs</span></div>' +
+        '</div>' +
+        '<div class="wh-row">' +
+          '<div class="wh-row-label">Tandai Siap Kirim Langsung (tanpa repair)</div>' +
+          '<div class="wh-row-controls">' +
+            '<input type="number" min="0" max="' + maxLangsung + '" class="wh-input" data-siap-nama="' + esc(r.nama) + '" value="' + r.siapKirimLangsung + '">' +
+            '<span class="wh-row-max">/ ' + fmtNum(maxLangsung) + ' pcs</span>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }).join('') + '</div>';
+}
+function renderSiapKirimList(rows, q) {
+  const filtered = rows.filter((r) => r.nama.toLowerCase().indexOf(q.toLowerCase()) !== -1);
+  if (filtered.length === 0) return emptyState('Tidak ada stok siap kirim.');
+  return '<div class="record-list">' + filtered.map((r) => (
+    '<div class="record-row">' +
+      '<div class="record-main">' +
+        '<div class="record-name">' + esc(r.nama) + '</div>' +
+        '<div class="record-meta">' + esc(r.ukuran || '-') + '</div>' +
+      '</div>' +
+      '<div class="record-qty good">' + fmtNum(r.stokSiapKirim) + '<span>pcs</span></div>' +
     '</div>'
   )).join('') + '</div>';
 }
@@ -1525,18 +1696,15 @@ function bindWhInputs() {
 }
 function bindStokEvents() {
   const agg = computeWhAggregates();
-  const rows = agg.filter((r) => r.totalMasuk > 0 || r.pengiriman > 0 || r.stokAwalQty !== 0).sort((a, b) => a.stokAkhir - b.stokAkhir);
-  const withStok = rows.filter((r) => r.stokAkhir > 0);
-  const habisRows = rows.filter((r) => r.stokAkhir <= 0);
+  const rows = agg.filter((r) => r.totalMasuk > 0 || r.pengiriman > 0 || r.stokAwalBelumRepair !== 0 || r.stokAwalSiapKirim !== 0);
+  const withBelumRepair = rows.filter((r) => r.stokBelumRepair > 0).sort((a, b) => a.nama.localeCompare(b.nama));
+  const withSiapKirim = rows.filter((r) => r.stokSiapKirim > 0).sort((a, b) => a.nama.localeCompare(b.nama));
   const search = document.getElementById('stok-search');
   search.addEventListener('input', () => {
-    document.getElementById('stok-list').innerHTML = renderStokList(withStok, search.value);
-    const habisList = document.getElementById('stok-habis-list');
-    if (habisList) habisList.innerHTML = renderStokList(habisRows, search.value);
+    document.getElementById('stok-belumrepair-list').innerHTML = renderBelumRepairList(withBelumRepair, search.value);
+    document.getElementById('stok-siapkirim-list').innerHTML = renderSiapKirimList(withSiapKirim, search.value);
     bindWhInputs();
   });
-  const habisToggle = document.getElementById('stok-habis-toggle');
-  if (habisToggle) habisToggle.addEventListener('click', () => { state.stokHabisOpen = !state.stokHabisOpen; render(); });
   bindWhInputs();
 }
 
@@ -1584,11 +1752,12 @@ function renderSettingsSection(key) {
   const sections = {
     baseline: (
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">Atur Stok Awal</div><div class="card-subtitle">Stok Awal &amp; Reject per customer (titik awal perhitungan stok akhir)</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">Atur Stok Awal</div><div class="card-subtitle">Titik awal perhitungan: pool Belum Repair, pool Siap Kirim, dan Reject</div></div></div>' +
         '<div id="baseline-msg" class="settings-msg" style="display:none;"></div>' +
         '<div class="form-grid">' +
           customerFieldMarkup('baseline-nama', '', '') +
-          '<div class="field"><label class="field-label">Stok Awal (pcs)</label><input type="number" min="0" id="baseline-qty" class="field-input mono" placeholder="0"></div>' +
+          '<div class="field"><label class="field-label">Stok Awal Belum Repair/Finishing (pcs)</label><input type="number" min="0" id="baseline-qty-belum" class="field-input mono" placeholder="0"></div>' +
+          '<div class="field"><label class="field-label">Stok Awal Siap Kirim (pcs)</label><input type="number" min="0" id="baseline-qty-siap" class="field-input mono" placeholder="0"></div>' +
           '<div class="field"><label class="field-label">Reject Stok Awal (pcs)</label><input type="number" min="0" id="baseline-reject" class="field-input mono" placeholder="0"></div>' +
           '<button type="button" id="baseline-save" class="btn-primary">&#10003; Simpan Stok Awal</button>' +
         '</div>' +
@@ -1664,9 +1833,10 @@ function bindSettingsEvents() {
     bindCustomerField('baseline-nama');
     document.getElementById('baseline-save').addEventListener('click', async () => {
       const nama = fieldNama('baseline-nama');
-      const qty = document.getElementById('baseline-qty').value;
+      const qtyBelum = document.getElementById('baseline-qty-belum').value;
+      const qtySiap = document.getElementById('baseline-qty-siap').value;
       const reject = document.getElementById('baseline-reject').value;
-      const result = await saveStokAwal(nama, qty, reject);
+      const result = await saveStokAwal(nama, qtyBelum, qtySiap, reject);
       showSettingsMsg('baseline-msg', result.message, !result.ok);
     });
   }
@@ -1760,6 +1930,7 @@ function bindPinModalEvents() {
     }
     const { type, id } = state.pinModal;
     if (type === 'ht') deleteHt(id);
+    else if (type === 'repair') deleteRepair(id);
     else if (type === 'kirim') deletePengiriman(id);
     state.pinModal = null;
     render();
