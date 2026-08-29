@@ -593,15 +593,29 @@ function osIconSvg() {
   );
 }
 const OS_ICON = osIconSvg();
+// Bold green down-arrow used for the "Masuk" (incoming) tab -- signals
+// pallets flowing IN to the warehouse.
+function masukIconSvg() {
+  return (
+    '<svg viewBox="0 0 24 24" width="1em" height="1em" style="vertical-align:-0.15em;" xmlns="http://www.w3.org/2000/svg">' +
+      '<path d="M12 3 L12 16" stroke="#2F8F5B" stroke-width="3.4" stroke-linecap="round"/>' +
+      '<path d="M5 12 L12 19.5 L19 12" fill="none" stroke="#2F8F5B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg>'
+  );
+}
+const MASUK_ICON = masukIconSvg();
+// Stok tab reuses the same "trending chart" icon as the sister WS app for
+// visual consistency across both apps.
+const STOK_ICON = '&#128200;';
 
 const TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: '&#9776;' },
-  { key: 'masuk', label: 'Masuk', icon: '&#128230;' },
+  { key: 'masuk', label: 'Masuk', icon: MASUK_ICON },
   { key: 'ht', label: 'HT', icon: '&#128293;' },
   { key: 'repair', label: 'Repair', icon: '&#128296;' },
   { key: 'kirim', label: 'Kirim', icon: '&#128666;' },
   { key: 'os', label: 'OS', icon: OS_ICON },
-  { key: 'stok', label: 'Stok', icon: palletIconSvg() },
+  { key: 'stok', label: 'Stok', icon: STOK_ICON },
 ];
 
 // ---------------- App state ----------------
@@ -629,19 +643,22 @@ const state = {
 
   dateFilter: { ht: '', repair: '', kirim: '' },
   editing: { ht: null, repair: null, kirim: null },
-  reportOpen: { ht: false, repair: false, kirim: false, os: false, masuk: false },
+  reportOpen: { ht: false, repair: false, kirim: false, os: false, masuk: false, stok: false },
   reportRange: {
     ht: { from: firstDayOfMonthISO(), to: todayISO() },
     repair: { from: firstDayOfMonthISO(), to: todayISO() },
     kirim: { from: firstDayOfMonthISO(), to: todayISO() },
     os: { to: todayISO() },
     masuk: { from: firstDayOfMonthISO(), to: todayISO() },
+    stok: { to: todayISO() },
   },
   reviewOpen: false,
   settingsOpen: false,
   settingsSection: null,
   pinModal: null,
   stokHabisOpen: false,
+  activityLogOpen: false,
+  activityLogDate: '',
 };
 
 // ---------------- Boot: accounts, WS data (read-only), WH data, realtime ----------------
@@ -1076,6 +1093,286 @@ function knownCustomersDatalist() {
     '</datalist>';
 }
 
+// ---------------- Downloadable JPG resume (report) infrastructure ----------------
+// 'os' and 'stok' are point-in-time snapshots (single "sampai tanggal"); the
+// rest are period reports (from/to). Mirrors the same pattern as the sister
+// WS app.
+const REPORT_SINGLE_DATE_TYPES = ['os', 'stok'];
+const REPORT_META = {
+  masuk: { title: 'Resume Palet Masuk', filenamePrefix: 'Resume-Masuk' },
+  ht: { title: 'Resume Proses HT', filenamePrefix: 'Resume-HT' },
+  repair: { title: 'Resume Hasil Repair/Finishing', filenamePrefix: 'Resume-Repair' },
+  kirim: { title: 'Resume Pengiriman', filenamePrefix: 'Resume-Kirim' },
+  os: { title: 'Resume OS Kirim', filenamePrefix: 'Resume-OS-Kirim' },
+  stok: { title: 'Resume Stok Akhir', filenamePrefix: 'Resume-Stok' },
+};
+function openReport(type) { state.reportOpen[type] = true; render(); }
+function closeReport(type) { state.reportOpen[type] = false; render(); }
+function updateReportRange(type, from, to) {
+  state.reportRange[type] = REPORT_SINGLE_DATE_TYPES.indexOf(type) !== -1 ? { to: to } : { from: from, to: to };
+  const body = document.getElementById('report-body-' + type);
+  if (body) body.innerHTML = renderReportBody(type);
+}
+function renderReportOverlay(type) {
+  const meta = REPORT_META[type];
+  const range = state.reportRange[type];
+  const dateControls = REPORT_SINGLE_DATE_TYPES.indexOf(type) !== -1 ? (
+    '<div class="field"><label class="field-label">Data Sampai Tanggal</label><input type="date" id="report-date-to-' + type + '" class="field-input" value="' + esc(range.to) + '"></div>'
+  ) : (
+    '<div class="report-date-row">' +
+      '<div class="field"><label class="field-label">Dari Tanggal</label><input type="date" id="report-date-from-' + type + '" class="field-input" value="' + esc(range.from) + '"></div>' +
+      '<div class="field"><label class="field-label">Sampai Tanggal</label><input type="date" id="report-date-to-' + type + '" class="field-input" value="' + esc(range.to) + '"></div>' +
+    '</div>'
+  );
+  return (
+    '<div class="review-toolbar">' +
+      '<div class="review-toolbar-title">' + meta.title + '</div>' +
+      '<div class="review-toolbar-actions">' +
+        '<button type="button" id="report-close-' + type + '" class="review-btn close">&times; Tutup</button>' +
+        '<button type="button" id="report-download-' + type + '" class="review-btn download">&#8681; Unduh JPG</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="review-wrap">' +
+      '<div class="settings-stack">' +
+        '<div class="card">' +
+          '<div class="card-head"><div class="card-head-icon">&#128197;</div><div><div class="card-title">Pilih Periode</div><div class="card-subtitle">Laporan akan diperbarui otomatis</div></div></div>' +
+          dateControls +
+        '</div>' +
+        '<div id="report-body-' + type + '">' + renderReportBody(type) + '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+function renderReportBody(type) {
+  switch (type) {
+    case 'masuk': return renderMasukReportBody();
+    case 'ht': return renderHtReportBody();
+    case 'repair': return renderRepairReportBody();
+    case 'kirim': return renderKirimReportBody();
+    case 'os': return renderOsReportBody();
+    case 'stok': return renderStokReportBody();
+    default: return '';
+  }
+}
+function bindReportOverlayEvents(type) {
+  const closeBtn = document.getElementById('report-close-' + type);
+  if (!closeBtn) return; // this overlay isn't open right now
+  closeBtn.addEventListener('click', () => closeReport(type));
+  const downloadBtn = document.getElementById('report-download-' + type);
+  if (downloadBtn) {
+    downloadBtn.addEventListener('click', () => {
+      const card = document.getElementById('report-card-' + type);
+      downloadCardAsJpg(card, REPORT_META[type].filenamePrefix + '-' + todayISO() + '.jpg', downloadBtn);
+    });
+  }
+  const refresh = () => {
+    const fromEl = document.getElementById('report-date-from-' + type);
+    const toEl = document.getElementById('report-date-to-' + type);
+    const from = fromEl ? fromEl.value : null;
+    const to = (toEl ? toEl.value : null) || todayISO();
+    updateReportRange(type, from, to);
+  };
+  const fromEl = document.getElementById('report-date-from-' + type);
+  const toEl = document.getElementById('report-date-to-' + type);
+  if (fromEl) fromEl.addEventListener('change', refresh);
+  if (toEl) toEl.addEventListener('change', refresh);
+}
+function reportCardOpen(type, docTitle, metaLine) {
+  return (
+    '<div class="report-card" id="report-card-' + type + '">' +
+      '<div class="report-head">' +
+        '<img src="' + LOGO_DATA_URI + '" alt="MD Palletindo">' +
+        '<div>' +
+          '<div class="report-head-company">MD Palletindo</div>' +
+          '<div class="report-head-doc">' + esc(docTitle) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="report-meta">' + metaLine + '</div>'
+  );
+}
+function reportCardClose(today) {
+  return '<div class="report-foot">Dicetak otomatis dari Monitor Pengiriman WH &middot; ' + fmtDateLong(today) + '</div></div>';
+}
+async function downloadCardAsJpg(cardEl, filename, buttonEl) {
+  if (!cardEl || typeof html2canvas === 'undefined') return;
+  const originalLabel = buttonEl ? buttonEl.innerHTML : '';
+  if (buttonEl) buttonEl.textContent = 'Menyiapkan...';
+  try {
+    const canvas = await html2canvas(cardEl, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95));
+    if (blob && navigator.canShare && navigator.share) {
+      try {
+        const file = new File([blob], filename, { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          if (buttonEl) buttonEl.innerHTML = originalLabel;
+          return;
+        }
+      } catch (shareErr) {
+        // user cancelled the share sheet, or share failed -- fall back to a direct download
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = filename;
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) {
+    // best effort -- leave the button label restored below
+  } finally {
+    if (buttonEl) buttonEl.innerHTML = originalLabel;
+  }
+}
+
+// ---------------- Report bodies (per tab) ----------------
+function renderMasukReportBody() {
+  const range = state.reportRange.masuk;
+  const ws = state.wsKeluar.filter((r) => r.tanggal >= range.from && r.tanggal <= range.to);
+  const sc = state.wsSubcont.filter((r) => r.tanggal >= range.from && r.tanggal <= range.to);
+  const map = {};
+  ws.forEach((r) => { if (!map[r.nama]) map[r.nama] = { nama: r.nama, ukuran: r.ukuran, ws: 0, subcont: 0 }; map[r.nama].ws += r.qty; });
+  sc.forEach((r) => { if (!map[r.nama]) map[r.nama] = { nama: r.nama, ukuran: r.ukuran, ws: 0, subcont: 0 }; map[r.nama].subcont += r.qty; });
+  const rows = Object.values(map).sort((a, b) => a.nama.localeCompare(b.nama));
+  const totalWs = ws.reduce((s, r) => s + r.qty, 0);
+  const totalSc = sc.reduce((s, r) => s + r.qty, 0);
+  const today = todayISO();
+  return (
+    reportCardOpen('masuk', 'Resume Palet Masuk', 'Periode: ' + periodLabel(range.from, range.to)) +
+    '<div class="report-resume report-resume-3">' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalWs) + '</div><div class="report-resume-label">Dari WS</div></div>' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + fmtNum(totalSc) + '</div><div class="report-resume-label">Dari Subcont</div></div>' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalWs + totalSc) + '</div><div class="report-resume-label">Total Masuk</div></div>' +
+    '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">WS</th><th class="num">Subcont</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.ws) + '</td><td class="num qty">' + fmtNum(r.subcont) + '</td></tr>'
+      )).join('') : '<tr><td colspan="4" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada palet masuk pada periode ini.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+function renderHtReportBody() {
+  const range = state.reportRange.ht;
+  const filtered = state.htProses.filter((r) => r.tanggal >= range.from && r.tanggal <= range.to);
+  const byChamber = {};
+  HT_CHAMBERS.forEach((c) => { byChamber[c] = 0; });
+  let totalQty = 0, totalReject = 0;
+  filtered.forEach((r) => { byChamber[r.chamber || 'KD1'] = (byChamber[r.chamber || 'KD1'] || 0) + r.qty; totalQty += r.qty; totalReject += r.reject; });
+  const map = {};
+  filtered.forEach((r) => { if (!map[r.nama]) map[r.nama] = { nama: r.nama, ukuran: r.ukuran, qty: 0, reject: 0 }; map[r.nama].qty += r.qty; map[r.nama].reject += r.reject; });
+  const rows = Object.values(map).sort((a, b) => a.nama.localeCompare(b.nama));
+  const today = todayISO();
+  return (
+    reportCardOpen('ht', 'Resume Proses HT', 'Periode: ' + periodLabel(range.from, range.to)) +
+    '<div class="report-resume report-resume-3">' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalQty) + '</div><div class="report-resume-label">Total Diproses HT</div></div>' +
+      '<div class="report-resume-box warn"><div class="report-resume-value">' + fmtNum(totalReject) + '</div><div class="report-resume-label">Reject</div></div>' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + rows.length + '</div><div class="report-resume-label">Customer</div></div>' +
+    '</div>' +
+    '<div class="report-note">Per Chamber: ' + HT_CHAMBERS.map((c) => c + ' ' + fmtNum(byChamber[c])).join(' &middot; ') + '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty HT</th><th class="num">Reject</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.qty) + '</td><td class="num qty belum">' + fmtNum(r.reject) + '</td></tr>'
+      )).join('') : '<tr><td colspan="4" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada proses HT pada periode ini.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+function renderRepairReportBody() {
+  const range = state.reportRange.repair;
+  const filtered = state.repairProses.filter((r) => r.tanggal >= range.from && r.tanggal <= range.to);
+  const map = {};
+  filtered.forEach((r) => { if (!map[r.nama]) map[r.nama] = { nama: r.nama, ukuran: r.ukuran, qty: 0, reject: 0 }; map[r.nama].qty += r.qty; map[r.nama].reject += r.reject; });
+  const rows = Object.values(map).sort((a, b) => a.nama.localeCompare(b.nama));
+  const totalQty = filtered.reduce((s, r) => s + r.qty, 0);
+  const totalReject = filtered.reduce((s, r) => s + r.reject, 0);
+  const today = todayISO();
+  return (
+    reportCardOpen('repair', 'Resume Hasil Repair/Finishing', 'Periode: ' + periodLabel(range.from, range.to)) +
+    '<div class="report-resume report-resume-3">' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalQty) + '</div><div class="report-resume-label">Selesai Repair</div></div>' +
+      '<div class="report-resume-box warn"><div class="report-resume-value">' + fmtNum(totalReject) + '</div><div class="report-resume-label">Reject</div></div>' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + rows.length + '</div><div class="report-resume-label">Customer</div></div>' +
+    '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty Repair</th><th class="num">Reject</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.qty) + '</td><td class="num qty belum">' + fmtNum(r.reject) + '</td></tr>'
+      )).join('') : '<tr><td colspan="4" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada proses repair pada periode ini.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+function renderKirimReportBody() {
+  const range = state.reportRange.kirim;
+  const filtered = state.pengiriman.filter((r) => r.tanggal >= range.from && r.tanggal <= range.to);
+  const map = {};
+  filtered.forEach((r) => { if (!map[r.nama]) map[r.nama] = { nama: r.nama, ukuran: r.ukuran, qty: 0, reject: 0 }; map[r.nama].qty += r.qty; map[r.nama].reject += r.reject; });
+  const rows = Object.values(map).sort((a, b) => a.nama.localeCompare(b.nama));
+  const totalQty = filtered.reduce((s, r) => s + r.qty, 0);
+  const totalReject = filtered.reduce((s, r) => s + r.reject, 0);
+  const today = todayISO();
+  return (
+    reportCardOpen('kirim', 'Resume Pengiriman', 'Periode: ' + periodLabel(range.from, range.to)) +
+    '<div class="report-resume report-resume-3">' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalQty) + '</div><div class="report-resume-label">Terkirim</div></div>' +
+      '<div class="report-resume-box warn"><div class="report-resume-value">' + fmtNum(totalReject) + '</div><div class="report-resume-label">Reject</div></div>' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + rows.length + '</div><div class="report-resume-label">Customer</div></div>' +
+    '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty Kirim</th><th class="num">Reject</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.qty) + '</td><td class="num qty belum">' + fmtNum(r.reject) + '</td></tr>'
+      )).join('') : '<tr><td colspan="4" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada pengiriman pada periode ini.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+function renderOsReportBody() {
+  const range = state.reportRange.os;
+  const agg = computeWhAggregates();
+  const rows = agg.filter((r) => r.osKirim > 0).sort((a, b) => a.nama.localeCompare(b.nama));
+  const total = rows.reduce((s, r) => s + r.osKirim, 0);
+  const today = todayISO();
+  return (
+    reportCardOpen('os', 'Resume OS Kirim', 'Data per tanggal: ' + fmtDateLong(range.to)) +
+    '<div class="report-resume">' +
+      '<div class="report-resume-box warn"><div class="report-resume-value">' + fmtNum(total) + '</div><div class="report-resume-label">Total OS Kirim</div></div>' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + rows.length + '</div><div class="report-resume-label">Customer</div></div>' +
+    '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">PO</th><th class="num">Terkirim</th><th class="num">OS</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.poMasuk) + '</td><td class="num qty">' + fmtNum(r.pengiriman) + '</td><td class="num qty belum">-' + fmtNum(r.osKirim) + '</td></tr>'
+      )).join('') : '<tr><td colspan="5" style="text-align:center;color:#9AA3BE;padding:16px;">Semua customer sudah terkirim penuh.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+function renderStokReportBody() {
+  const range = state.reportRange.stok;
+  const agg = computeWhAggregates();
+  const rows = agg.filter((r) => r.stokBelumRepair > 0 || r.stokSiapKirim > 0).sort((a, b) => a.nama.localeCompare(b.nama));
+  const totalBelum = rows.reduce((s, r) => s + Math.max(r.stokBelumRepair, 0), 0);
+  const totalSiap = rows.reduce((s, r) => s + Math.max(r.stokSiapKirim, 0), 0);
+  const totalReject = rows.reduce((s, r) => s + r.totalReject, 0);
+  const today = todayISO();
+  return (
+    reportCardOpen('stok', 'Resume Stok Akhir', 'Data per tanggal: ' + fmtDateLong(range.to)) +
+    '<div class="report-resume report-resume-3">' +
+      '<div class="report-resume-box"><div class="report-resume-value">' + fmtNum(totalBelum) + '</div><div class="report-resume-label">Belum Repair</div></div>' +
+      '<div class="report-resume-box good"><div class="report-resume-value">' + fmtNum(totalSiap) + '</div><div class="report-resume-label">Siap Kirim</div></div>' +
+      '<div class="report-resume-box warn"><div class="report-resume-value">' + fmtNum(totalReject) + '</div><div class="report-resume-label">Reject</div></div>' +
+    '</div>' +
+    '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">Belum Repair</th><th class="num">Siap Kirim</th></tr></thead><tbody>' +
+      (rows.length ? rows.map((r) => (
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(Math.max(r.stokBelumRepair, 0)) + '</td><td class="num qty siap">' + fmtNum(Math.max(r.stokSiapKirim, 0)) + '</td></tr>'
+      )).join('') : '<tr><td colspan="4" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada data stok.</td></tr>') +
+    '</tbody></table>' +
+    reportCardClose(today)
+  );
+}
+
 function emptyState(text) {
   return '<div class="empty-state">&#127795;<span>' + esc(text) + '</span></div>';
 }
@@ -1209,6 +1506,10 @@ function renderShell() {
       '</div>' +
       knownCustomersDatalist() +
       '<div id="settings-overlay" class="review-overlay ' + (state.settingsOpen ? 'open' : '') + '">' + renderSettingsOverlay() + '</div>' +
+      Object.keys(state.reportOpen).map((type) => (
+        '<div id="report-overlay-' + type + '" class="review-overlay ' + (state.reportOpen[type] ? 'open' : '') + '">' + (state.reportOpen[type] ? renderReportOverlay(type) : '') + '</div>'
+      )).join('') +
+      '<div id="activitylog-overlay" class="review-overlay ' + (state.activityLogOpen ? 'open' : '') + '">' + (state.activityLogOpen ? renderActivityLogOverlay() : '') + '</div>' +
       (state.pinModal ? renderPinModal() : '') +
     '</div>'
   );
@@ -1245,9 +1546,50 @@ function bindShellEvents() {
   }
   bindSettingsEvents();
   bindPinModalEvents();
+  Object.keys(state.reportOpen).forEach(bindReportOverlayEvents);
+  bindActivityLogEvents();
 }
 
 // ---------------- Dashboard ----------------
+function nearestTglKirim(nama) {
+  let nearest = null;
+  state.wsPoMasuk.forEach((r) => {
+    if (r.nama !== nama || !r.tglKirim) return;
+    if (nearest === null || r.tglKirim < nearest) nearest = r.tglKirim;
+  });
+  return nearest;
+}
+const daysUntilLabel = (tglKirim, today) => {
+  const d1 = new Date(tglKirim + 'T00:00:00');
+  const d2 = new Date(today + 'T00:00:00');
+  const diff = Math.round((d1 - d2) / 86400000);
+  if (diff < 0) return 'Terlambat ' + Math.abs(diff) + ' hari';
+  if (diff === 0) return 'Kirim hari ini';
+  if (diff === 1) return 'H-1 (besok)';
+  return 'H-' + diff;
+};
+function jadwalBadge(tglKirim, today) {
+  let cls = 'record-meta small';
+  let text = 'Kirim: ' + fmtDate(tglKirim) + ' &middot; ' + daysUntilLabel(tglKirim, today);
+  if (tglKirim < today) { cls += ' badge-overdue'; text = '&#9888; ' + daysUntilLabel(tglKirim, today) + ' &middot; target ' + fmtDate(tglKirim); }
+  else if (tglKirim === today) { cls += ' badge-today'; text = '&#128337; Kirim hari ini'; }
+  return '<div class="' + cls + '">' + text + '</div>';
+}
+// Real-time activity feed across WH's own transactional tables, sorted by
+// the actual moment each record was entered/edited (loggedAt).
+function buildActivityFeed() {
+  return [
+    ...state.htProses.map((r) => Object.assign({}, r, { _type: 'produksi', _label: 'Proses HT', _ts: r.loggedAt || (r.tanggal + 'T00:00:00') })),
+    ...state.repairProses.map((r) => Object.assign({}, r, { _type: 'produksi', _label: 'Repair/Finishing', _ts: r.loggedAt || (r.tanggal + 'T00:00:00') })),
+    ...state.pengiriman.map((r) => Object.assign({}, r, { _type: 'keluar', _label: 'Kirim', _ts: r.loggedAt || (r.tanggal + 'T00:00:00') })),
+  ].sort((a, b) => (a._ts < b._ts ? 1 : -1));
+}
+function actorLabelActivity(r) {
+  if (!r.created_by && !r.updated_by) return '';
+  if (r.updated_by && r.created_by && r.updated_by !== r.created_by) return ' &middot; dibuat ' + esc(r.created_by) + ', diedit ' + esc(r.updated_by);
+  return ' &middot; oleh ' + esc(r.updated_by || r.created_by);
+}
+
 function renderDashboardTab() {
   const agg = computeWhAggregates();
   const today = todayISO();
@@ -1260,6 +1602,19 @@ function renderDashboardTab() {
   const kirimHariIni = state.pengiriman.filter((r) => r.tanggal === today).reduce((s, r) => s + r.qty, 0);
   const totalReject = agg.reduce((s, r) => s + r.totalReject, 0);
 
+  // Prioritas: customer yang OS Kirim-nya masih > 0, diurutkan berdasarkan
+  // jadwal kirim (tglKirim dari PO WS) paling dekat -- sama seperti
+  // "Prioritas Kekurangan Produksi" di aplikasi WS.
+  const osBelumKirim = agg.filter((r) => r.osKirim > 0).map((r) => Object.assign({}, r, { _tglKirim: nearestTglKirim(r.nama) }));
+  const topJadwal = osBelumKirim.slice().sort((a, b) => {
+    if (a._tglKirim && b._tglKirim) return a._tglKirim < b._tglKirim ? -1 : a._tglKirim > b._tglKirim ? 1 : b.osKirim - a.osKirim;
+    if (a._tglKirim && !b._tglKirim) return -1;
+    if (!a._tglKirim && b._tglKirim) return 1;
+    return b.osKirim - a.osKirim;
+  }).slice(0, 5);
+
+  const recent = buildActivityFeed().slice(0, 6);
+
   return (
     '<div class="tab-body">' +
       '<div class="dashboard-greeting">' +
@@ -1267,14 +1622,47 @@ function renderDashboardTab() {
         '<div class="dashboard-greeting-sub">Hari ini ' + fullDateLabelToday() + '</div>' +
       '</div>' +
       '<div class="stat-grid">' +
-        statCard('stok', 'Siap Kirim', fmtNum(totalSiapKirim), 'pcs', 'good', palletIconSvg(), fmtNum(totalBelumRepair) + ' pcs belum repair/finishing') +
+        statCard('stok', 'Siap Kirim', fmtNum(totalSiapKirim), 'pcs', 'good', STOK_ICON, fmtNum(totalBelumRepair) + ' pcs belum repair/finishing') +
         statCard('os', 'OS Kirim', fmtNum(totalOsKirim), 'pcs', 'danger', OS_ICON, itemOsKirim + ' customer belum terkirim penuh') +
-        statCard('masuk', 'Masuk Hari Ini', fmtNum(masukHariIni), 'pcs', 'neutral', '&#128230;', 'dari WS + subcont') +
+        statCard('masuk', 'Masuk Hari Ini', fmtNum(masukHariIni), 'pcs', 'neutral', MASUK_ICON, 'dari WS + subcont') +
         statCard('kirim', 'Kirim Hari Ini', fmtNum(kirimHariIni), 'pcs', 'warn', '&#128666;', 'ke customer akhir') +
       '</div>' +
       '<div class="card">' +
         '<div class="card-head"><div class="card-head-icon">&#9888;</div><div><div class="card-title">Total Reject</div><div class="card-subtitle">Akumulasi reject dari stok awal, HT, repair &amp; pengiriman</div></div></div>' +
         '<div class="wh-resume-grid"><div class="wh-resume-box warn"><div class="wh-resume-value">' + fmtNum(totalReject) + '</div><div class="wh-resume-label">Total Pallet Reject</div></div></div>' +
+      '</div>' +
+
+      '<div class="card">' +
+        '<div class="card-head"><div class="card-head-icon">&#9888;</div><div><div class="card-title">Prioritas Jadwal Pengiriman Terdekat</div><div class="card-subtitle">Customer dengan OS Kirim, diurutkan jadwal kirim paling dekat</div></div></div>' +
+        (topJadwal.length === 0 ? emptyState('Tidak ada OS kirim saat ini.') : (
+          '<div class="record-list">' + topJadwal.map((r) => (
+            '<div class="record-row">' +
+              '<div class="record-main">' +
+                '<div class="record-name">' + esc(r.nama) + '</div>' +
+                '<div class="record-meta">' + esc(r.ukuran || '-') + '</div>' +
+                (r._tglKirim ? jadwalBadge(r._tglKirim, today) : '<div class="record-meta small">Belum ada jadwal kirim</div>') +
+              '</div>' +
+              '<div class="record-qty danger">-' + fmtNum(r.osKirim) + '<span>kurang</span></div>' +
+            '</div>'
+          )).join('') + '</div>'
+        )) +
+        '<button type="button" id="goto-os" class="btn-link">Lihat semua OS Kirim &rarr;</button>' +
+      '</div>' +
+
+      '<div class="card">' +
+        '<div class="card-head"><div class="card-head-icon">&#128337;</div><div><div class="card-title">Aktivitas Terbaru</div><div class="card-subtitle">6 transaksi terakhir &middot; real-time</div></div></div>' +
+        (recent.length === 0 ? emptyState('Belum ada aktivitas tercatat.') : (
+          '<div class="record-list">' + recent.map((r) => (
+            '<div class="record-row">' +
+              '<div class="record-main">' +
+                '<div class="record-name">' + esc(r.nama) + '</div>' +
+                '<div class="record-meta"><span class="type-tag ' + r._type + '">' + r._label + '</span> ' + (r.loggedAt ? fmtDateTime(r.loggedAt) : fmtDate(r.tanggal)) + actorLabelActivity(r) + '</div>' +
+              '</div>' +
+              '<div class="record-qty ' + (r._type === 'produksi' ? 'good' : 'out') + '">' + fmtNum(r.qty) + '<span>pcs</span></div>' +
+            '</div>'
+          )).join('') + '</div>'
+        )) +
+        '<button type="button" id="open-activity-log" class="btn-link">Lihat semua aktivitas &rarr;</button>' +
       '</div>' +
     '</div>'
   );
@@ -1299,6 +1687,59 @@ function bindDashboardEvents() {
       render();
     });
   });
+  const gotoOs = document.getElementById('goto-os');
+  if (gotoOs) gotoOs.addEventListener('click', () => { state.tab = 'os'; render(); });
+  const openActivityLog = document.getElementById('open-activity-log');
+  if (openActivityLog) openActivityLog.addEventListener('click', () => { state.activityLogOpen = true; render(); });
+}
+
+// ---------------- Full "Log Aktivitas" overlay (all history, browsable) ----------------
+function renderActivityLogOverlay() {
+  const all = buildActivityFeed();
+  const filterDate = state.activityLogDate;
+  const filtered = filterDate ? all.filter((r) => (r.loggedAt || r.tanggal).slice(0, 10) === filterDate) : all;
+  return (
+    '<div class="review-toolbar">' +
+      '<div class="review-toolbar-title">Log Aktivitas</div>' +
+      '<div class="review-toolbar-actions"><button type="button" id="activitylog-close" class="review-btn close">&times; Tutup</button></div>' +
+    '</div>' +
+    '<div class="review-wrap">' +
+      '<div class="settings-stack">' +
+        '<div class="card">' +
+          '<div class="date-filter-row" style="margin:0;">' +
+            '<label class="field-label" for="activitylog-datefilter">Filter Tanggal Aktivitas</label>' +
+            '<div class="date-filter-controls">' +
+              '<input type="date" id="activitylog-datefilter" class="field-input mono" value="' + esc(filterDate) + '">' +
+              (filterDate ? '<button type="button" id="activitylog-datefilter-clear" class="btn-secondary date-filter-clear">Tampilkan Semua</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="card-head"><div class="card-head-icon">&#128337;</div><div><div class="card-title">Semua Aktivitas</div><div class="card-subtitle">' + filtered.length + ' dari ' + all.length + ' total transaksi</div></div></div>' +
+          (filtered.length === 0 ? emptyState('Tidak ada aktivitas pada tanggal ini.') : (
+            '<div class="record-list">' + filtered.map((r) => (
+              '<div class="record-row">' +
+                '<div class="record-main">' +
+                  '<div class="record-name">' + esc(r.nama) + '</div>' +
+                  '<div class="record-meta"><span class="type-tag ' + r._type + '">' + r._label + '</span> ' + (r.loggedAt ? fmtDateTime(r.loggedAt) : fmtDate(r.tanggal)) + actorLabelActivity(r) + '</div>' +
+                  (r.catatan ? '<div class="record-note">' + esc(r.catatan) + '</div>' : '') +
+                '</div>' +
+                '<div class="record-qty ' + (r._type === 'produksi' ? 'good' : 'out') + '">' + fmtNum(r.qty) + '<span>pcs</span></div>' +
+              '</div>'
+            )).join('') + '</div>'
+          )) +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+function bindActivityLogEvents() {
+  const closeBtn = document.getElementById('activitylog-close');
+  if (closeBtn) closeBtn.addEventListener('click', () => { state.activityLogOpen = false; render(); });
+  const dateFilter = document.getElementById('activitylog-datefilter');
+  if (dateFilter) dateFilter.addEventListener('change', () => { state.activityLogDate = dateFilter.value; render(); });
+  const dateFilterClear = document.getElementById('activitylog-datefilter-clear');
+  if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.activityLogDate = ''; render(); });
 }
 function greetingLabel() {
   const h = new Date().getHours();
@@ -1324,7 +1765,7 @@ function renderMasukTab() {
   return (
     '<div class="tab-body">' +
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">&#128230;</div><div><div class="card-title">Palet Masuk</div><div class="card-subtitle">Otomatis dari Pallet Keluar WS + Produksi Subcont &mdash; tidak perlu input manual</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">' + MASUK_ICON + '</div><div><div class="card-title">Palet Masuk</div><div class="card-subtitle">Otomatis dari Pallet Keluar WS + Produksi Subcont &mdash; tidak perlu input manual</div></div></div>' +
         '<div class="date-filter-row" style="margin:0 0 10px;">' +
           '<div class="date-filter-controls">' +
             '<input type="date" id="masuk-from" class="field-input mono" value="' + esc(from) + '">' +
@@ -1336,6 +1777,7 @@ function renderMasukTab() {
           '<div class="stat-pill good">' + fmtNum(totalWs) + ' pcs dari WS</div>' +
           '<div class="stat-pill">' + fmtNum(totalSc) + ' pcs dari Subcont</div>' +
         '</div>' +
+        '<button type="button" id="open-report-masuk" class="btn-review">&#128196; Lihat &amp; Unduh Resume Masuk (JPG)</button>' +
       '</div>' +
       (rows.length === 0 ? emptyState('Tidak ada palet masuk pada periode ini.') : (
         '<div class="record-list">' + rows.map((r) => (
@@ -1356,6 +1798,8 @@ function bindMasukEvents() {
   const toInput = document.getElementById('masuk-to');
   if (fromInput) fromInput.addEventListener('change', () => { state.reportRange.masuk.from = fromInput.value; render(); });
   if (toInput) toInput.addEventListener('change', () => { state.reportRange.masuk.to = toInput.value; render(); });
+  const openReportBtn = document.getElementById('open-report-masuk');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('masuk'));
 }
 
 // ---------------- Proses HT ----------------
@@ -1384,6 +1828,7 @@ function renderHtTab() {
       '</div>' +
       '<div class="list-title">Riwayat Proses HT (' + state.htProses.length + ')</div>' +
       dateFilterMarkup('ht', state.dateFilter.ht) +
+      '<button type="button" id="open-report-ht" class="btn-review">&#128196; Lihat &amp; Unduh Resume HT (JPG)</button>' +
       (rows.length === 0 ? emptyState('Belum ada data proses HT.') : (
         '<div class="record-list">' + rows.map((r) => (
           '<div class="record-row">' +
@@ -1435,6 +1880,8 @@ function bindHtEvents() {
   if (dateFilter) dateFilter.addEventListener('change', () => { state.dateFilter.ht = dateFilter.value; render(); });
   const dateFilterClear = document.getElementById('ht-datefilter-clear');
   if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.dateFilter.ht = ''; render(); });
+  const openReportBtn = document.getElementById('open-report-ht');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('ht'));
 }
 
 // ---------------- Proses Repair/Finishing ----------------
@@ -1458,6 +1905,7 @@ function renderRepairTab() {
       '</div>' +
       '<div class="list-title">Riwayat Repair/Finishing (' + state.repairProses.length + ')</div>' +
       dateFilterMarkup('repair', state.dateFilter.repair) +
+      '<button type="button" id="open-report-repair" class="btn-review">&#128196; Lihat &amp; Unduh Resume Repair (JPG)</button>' +
       (rows.length === 0 ? emptyState('Belum ada data repair/finishing.') : (
         '<div class="record-list">' + rows.map((r) => (
           '<div class="record-row">' +
@@ -1503,6 +1951,8 @@ function bindRepairEvents() {
   if (dateFilter) dateFilter.addEventListener('change', () => { state.dateFilter.repair = dateFilter.value; render(); });
   const dateFilterClear = document.getElementById('repair-datefilter-clear');
   if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.dateFilter.repair = ''; render(); });
+  const openReportBtn = document.getElementById('open-report-repair');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('repair'));
 }
 
 // ---------------- Pengiriman (Kirim) ----------------
@@ -1527,6 +1977,7 @@ function renderKirimTab() {
       '</div>' +
       '<div class="list-title">Riwayat Pengiriman (' + state.pengiriman.length + ')</div>' +
       dateFilterMarkup('kirim', state.dateFilter.kirim) +
+      '<button type="button" id="open-report-kirim" class="btn-review">&#128196; Lihat &amp; Unduh Resume Kirim (JPG)</button>' +
       (rows.length === 0 ? emptyState('Belum ada pengiriman tercatat.') : (
         '<div class="record-list">' + rows.map((r) => (
           '<div class="record-row">' +
@@ -1573,6 +2024,8 @@ function bindKirimEvents() {
   if (dateFilter) dateFilter.addEventListener('change', () => { state.dateFilter.kirim = dateFilter.value; render(); });
   const dateFilterClear = document.getElementById('kirim-datefilter-clear');
   if (dateFilterClear) dateFilterClear.addEventListener('click', () => { state.dateFilter.kirim = ''; render(); });
+  const openReportBtn = document.getElementById('open-report-kirim');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('kirim'));
 }
 
 // ---------------- OS Kirim ----------------
@@ -1586,6 +2039,7 @@ function renderOsTab() {
         '<div class="card-head"><div class="card-head-icon">' + OS_ICON + '</div><div><div class="card-title">OS Kirim</div><div class="card-subtitle">PO dari marketing (sama dengan WS) dikurangi pengiriman ke customer</div></div></div>' +
         '<div class="search-wrap"><input id="os-search" class="field-input" placeholder="Cari nama customer..."></div>' +
         '<div class="stat-strip"><div class="stat-pill danger">' + rows.length + ' customer belum terkirim penuh &middot; ' + fmtNum(total) + ' pcs</div></div>' +
+        '<button type="button" id="open-report-os" class="btn-review">&#128196; Lihat &amp; Unduh Resume OS Kirim (JPG)</button>' +
       '</div>' +
       '<div id="os-list">' + renderOsList(rows, '') + '</div>' +
     '</div>'
@@ -1616,6 +2070,8 @@ function bindOsEvents() {
   search.addEventListener('input', () => {
     document.getElementById('os-list').innerHTML = renderOsList(rows, search.value);
   });
+  const openReportBtn = document.getElementById('open-report-os');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('os'));
 }
 
 // ---------------- Stok (Stok Akhir + Siap Kirim) ----------------
@@ -1630,13 +2086,14 @@ function renderStokTab() {
   return (
     '<div class="tab-body">' +
       '<div class="card">' +
-        '<div class="card-head"><div class="card-head-icon">' + palletIconSvg() + '</div><div><div class="card-title">Stok Palet WH</div><div class="card-subtitle">Dua pool: Belum Repair/Finishing &amp; Siap Kirim</div></div></div>' +
+        '<div class="card-head"><div class="card-head-icon">' + STOK_ICON + '</div><div><div class="card-title">Stok Palet WH</div><div class="card-subtitle">Dua pool: Belum Repair/Finishing &amp; Siap Kirim</div></div></div>' +
         '<div class="search-wrap"><input id="stok-search" class="field-input" placeholder="Cari nama customer..."></div>' +
         '<div class="stat-strip">' +
           '<div class="stat-pill">' + fmtNum(totalBelumRepair) + ' pcs belum repair</div>' +
           '<div class="stat-pill good">' + fmtNum(totalSiapKirim) + ' pcs siap kirim</div>' +
           '<div class="stat-pill danger">' + fmtNum(totalReject) + ' pcs reject</div>' +
         '</div>' +
+        '<button type="button" id="open-report-stok" class="btn-review">&#128196; Lihat &amp; Unduh Resume Stok Akhir (JPG)</button>' +
       '</div>' +
 
       '<div class="list-title">Stok Belum Repair/Finishing (' + withBelumRepair.length + ' customer)</div>' +
@@ -1706,6 +2163,8 @@ function bindStokEvents() {
     bindWhInputs();
   });
   bindWhInputs();
+  const openReportBtn = document.getElementById('open-report-stok');
+  if (openReportBtn) openReportBtn.addEventListener('click', () => openReport('stok'));
 }
 
 // ---------------- Settings ----------------
