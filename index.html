@@ -3085,7 +3085,7 @@ if(APP==='WH'){
    :await sb.from('produksi').insert(Object.assign(row,{id:uid(),status:'diterima',input_wh:true,created_by:who()})).select();
   b.disabled=false;
   if(res.error||(res.data&&!res.data.length)) return alert('Gagal: '+(res.error?res.error.message:'akses ditolak'));
-  editing=null;build();await refetchAndRender('wsSubcont');alert('Tersimpan');
+  editing=null;build();await refetchAndRender('wsSubcont');var t=$('s-save'),l=t.innerHTML;t.innerHTML='&#10003; Tersimpan';setTimeout(function(){t.innerHTML=l},1500);
  }
  window.kfHapus=async function(label){var r=await sb.from('wh_log_hapus').insert({oleh:who(),label:label});if(r.error)console.error(r.error);riwayat()};
  document.addEventListener('click',async function(e){
