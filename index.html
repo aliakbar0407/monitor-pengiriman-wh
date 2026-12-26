@@ -1149,7 +1149,7 @@ async function initStore() {
 }
 
 function mapStokAwalRow(r) {
-  return { ukuran: r.ukuran || '', qtyBelumRepair: r.qty || 0, qtySiapKirim: r.qty_siap_kirim || 0, reject: r.reject_qty || 0 };
+  return { ukuran: r.ukuran || '', qtyBelumRepair: r.qty || 0, qtySiapKirim: r.qty_siap_kirim || 0, reject: r.reject_qty || 0, osAwal: r.os_awal || 0 };
 }
 
 async function loadAppData() {
@@ -1299,9 +1299,8 @@ function computeWhAggregates() {
   state.wsSubcont.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukSubcont += Number(r.qty) || 0; });
   state.htProses.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].htQty += Number(r.qty) || 0; map[k].htReject += Number(r.reject) || 0; } });
   state.repairProses.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].repairQty += Number(r.qty) || 0; map[k].repairReject += Number(r.reject) || 0; } });
-  state.pengiriman.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].kirimSemua = (map[k].kirimSemua || 0) + (Number(r.qty) || 0); });
   state.pengiriman.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].pengiriman += Number(r.qty) || 0; map[k].rejectKirim += Number(r.reject) || 0; } });
-  state.wsPoMasuk.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].poMasuk += Number(r.qty) || 0; });
+  state.wsPoMasuk.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].poMasuk += Number(r.qty) || 0; });
 
   return Object.values(map).map((it) => {
     const key = normKey(it.nama);
@@ -1323,7 +1322,8 @@ function computeWhAggregates() {
       stokAwalReject: baseline.reject || 0,
       totalMasuk, totalReject,
       stokBelumRepair, siapKirimLangsung, stokSiapKirim,
-      osKirim: it.poMasuk - (it.kirimSemua || 0),
+      osAwal: baseline.osAwal || 0,
+      osKirim: (baseline.osAwal || 0) + it.poMasuk - it.pengiriman,
     });
   });
 }
@@ -1447,7 +1447,7 @@ async function saveStokAwal(nama, qtyBelumRepair, qtySiapKirim, reject) {
   const qBelum = Math.max(0, Number(qtyBelumRepair) || 0);
   const qSiap = Math.max(0, Number(qtySiapKirim) || 0);
   const rej = Math.max(0, Number(reject) || 0);
-  state.stokAwal = Object.assign({}, state.stokAwal, { [nama]: { ukuran, qtyBelumRepair: qBelum, qtySiapKirim: qSiap, reject: rej } });
+  state.stokAwal = Object.assign({}, state.stokAwal, { [nama]: { ukuran, qtyBelumRepair: qBelum, qtySiapKirim: qSiap, reject: rej, osAwal: (state.stokAwal[nama] || {}).osAwal || 0 } });
   render();
   const { error } = await sb.from('wh_stok_awal').upsert({
     nama, ukuran, qty: qBelum, qty_siap_kirim: qSiap, reject_qty: rej, updated_by: state.account ? state.account.nama : '',
@@ -1736,7 +1736,7 @@ function renderOsReportBody() {
     '</div>' +
     '<table class="report-table"><thead><tr><th>Nama Customer</th><th>Ukuran</th><th class="num">PO</th><th class="num">Terkirim</th><th class="num">OS</th></tr></thead><tbody>' +
       (rows.length ? rows.map((r) => (
-        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.poMasuk) + '</td><td class="num qty">' + fmtNum(r.pengiriman) + '</td><td class="num qty belum">-' + fmtNum(r.osKirim) + '</td></tr>'
+        '<tr><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td><td class="num qty">' + fmtNum(r.poMasuk) + (r.osAwal ? '<br><small>OS awal ' + fmtNum(r.osAwal) + '</small>' : '') + '</td><td class="num qty">' + fmtNum(r.pengiriman) + '</td><td class="num qty belum">-' + fmtNum(r.osKirim) + '</td></tr>'
       )).join('') : '<tr><td colspan="5" style="text-align:center;color:#9AA3BE;padding:16px;">Semua customer sudah terkirim penuh.</td></tr>') +
     '</tbody></table>' +
     reportCardClose(today)
@@ -2118,7 +2118,7 @@ function stokSummaryHtml() {
 
 function nearestTglKirim(nama) {
   let nearest = null;
-  state.wsPoMasuk.forEach((r) => {
+  state.wsPoMasuk.filter(sejakMulai).forEach((r) => {
     if (r.nama !== nama || !r.tglKirim) return;
     if (nearest === null || r.tglKirim < nearest) nearest = r.tglKirim;
   });
@@ -2179,7 +2179,7 @@ function renderDashboardTab() {
   }).slice(0, 5);
 
   const recent = buildActivityFeed().slice(0, 6);
-  const totalPoAll = agg.reduce((s, r) => s + r.poMasuk, 0);
+  const totalPoAll = agg.reduce((s, r) => s + r.poMasuk + r.osAwal, 0);
   const totalKirimAll = agg.reduce((s, r) => s + r.pengiriman, 0);
   const kirimPct = totalPoAll > 0 ? Math.min(100, (totalKirimAll / totalPoAll) * 100) : 0;
 
@@ -2630,14 +2630,14 @@ function renderOsList(rows, q) {
   const filtered = rows.filter((r) => r.nama.toLowerCase().indexOf(q.toLowerCase()) !== -1);
   if (filtered.length === 0) return emptyState('Tidak ada OS kirim. Semua PO sudah terkirim penuh.');
   return '<div class="record-list">' + filtered.map((r) => {
-    const pct = Math.max(0, Math.min(100, r.poMasuk ? (r.pengiriman / Math.max(r.poMasuk, 1)) * 100 : 0));
+    const pct = Math.max(0, Math.min(100, (r.pengiriman / Math.max(r.poMasuk + r.osAwal, 1)) * 100));
     return (
       '<div class="record-row">' +
         '<div class="record-main">' +
           '<div class="record-name">' + esc(r.nama) + '</div>' +
           '<div class="record-meta">' + esc(r.ukuran || '-') + '</div>' +
           '<div class="gauge-track"><div class="gauge-fill danger" style="width:' + pct + '%;"></div></div>' +
-          '<div class="record-meta small">PO ' + fmtNum(r.poMasuk) + ' &middot; Terkirim ' + fmtNum(r.pengiriman) + '</div>' +
+          '<div class="record-meta small">' + (r.osAwal ? 'OS awal ' + fmtNum(r.osAwal) + ' &middot; ' : '') + 'PO ' + fmtNum(r.poMasuk) + ' &middot; Terkirim ' + fmtNum(r.pengiriman) + '</div>' +
         '</div>' +
         '<div class="record-qty danger">-' + fmtNum(r.osKirim) + '<span>kurang</span></div>' +
       '</div>'
@@ -3127,13 +3127,13 @@ async function muat(){
 $('m-simpan').onclick=async function(){
  var v=$('m-tgl').value;
  if(!v)return alert('Pilih tanggalnya dulu');
- if(prompt('Stok hanya dihitung dari transaksi mulai '+v+'. Masukkan PIN hapus untuk melanjutkan:')!==currentPin)return alert('PIN salah, tidak disimpan');
+ if(prompt('Stok, PO, dan OS dihitung dari transaksi mulai '+v+'. Masukkan PIN hapus untuk melanjutkan:')!==currentPin)return alert('PIN salah, tidak disimpan');
  var r=await sb.from('app_settings').upsert({key:'wh_mulai_hitung',value:v},{onConflict:'key'});
  if(r.error)return alert('Gagal: '+r.error.message);
  window.kfMulai=v;render();
 };
 $('m-template').onclick=function(){
- var rows=[['Nama Customer','Ukuran','Belum Repair','Siap Kirim','Reject']].concat(getKnownCustomers().map(function(c){return [c.n,c.u,0,0,0]}));
+ var rows=[['Nama Customer','Ukuran','Belum Repair','Siap Kirim','Reject','OS Awal']].concat(getKnownCustomers().map(function(c){return [c.n,c.u,0,0,0,0]}));
  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Stok Awal WH');XLSX.writeFile(wb,'stok-awal-wh.xlsx');
 };
 $('m-file').onchange=async function(){
@@ -3141,25 +3141,25 @@ $('m-file').onchange=async function(){
  var wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
  var rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
  var head=(rows[0]||[]).map(function(x){return String(x).trim().toLowerCase()});
- var col=['nama customer','ukuran','belum repair','siap kirim','reject'].map(function(n){return head.indexOf(n)});
+ var col=['nama customer','ukuran','belum repair','siap kirim','reject','os awal'].map(function(n){return head.indexOf(n)});
  if(col.indexOf(-1)>-1){$('m-hasil').textContent='Judul kolom tidak cocok. Gunakan template.';return}
  var salah=[],map={};
  rows.slice(1).forEach(function(r,i){
   var nama=String(r[col[0]]).trim();if(!nama)return;
   var n=col.slice(2).map(function(c){return Number(r[c]||0)});
-  if(n.some(function(x){return !(x>=0)||x%1})||map[normKey(nama)])return salah.push(i+2);
+  if(n.some(function(x,j){return !Number.isInteger(x)||(j<3&&x<0)})||map[normKey(nama)])return salah.push(i+2);
   var lama=Object.keys(state.stokAwal).find(function(k){return normKey(k)===normKey(nama)});
-  map[normKey(nama)]={nama:lama||nama,ukuran:String(r[col[1]]).trim(),qty:n[0],qty_siap_kirim:n[1],reject_qty:n[2]};
+  map[normKey(nama)]={nama:lama||nama,ukuran:String(r[col[1]]).trim(),qty:n[0],qty_siap_kirim:n[1],reject_qty:n[2],os_awal:n[3]};
  });
  if(salah.length){$('m-hasil').textContent='Perbaiki baris (angka tidak valid atau nama ganda): '+salah.join(', ');return}
  data=Object.values(map);
- Object.keys(state.stokAwal).forEach(function(k){if(!map[normKey(k)])data.push({nama:k,ukuran:state.stokAwal[k].ukuran||'',qty:0,qty_siap_kirim:0,reject_qty:0,hilang:true})});
- $('m-hasil').innerHTML='<div class="record-meta">'+data.map(function(d){return '<div>'+h(d.nama)+': belum repair '+d.qty+', siap kirim '+d.qty_siap_kirim+', reject '+d.reject_qty+(d.hilang?' <b>(tidak ada di Excel, dinolkan)</b>':'')+'</div>'}).join('')+'</div><button type="button" class="btn-primary" id="m-terapkan">Terapkan '+data.length+' customer</button>';
+ Object.keys(state.stokAwal).forEach(function(k){if(!map[normKey(k)])data.push({nama:k,ukuran:state.stokAwal[k].ukuran||'',qty:0,qty_siap_kirim:0,reject_qty:0,os_awal:0,hilang:true})});
+ $('m-hasil').innerHTML='<div class="record-meta">'+data.map(function(d){return '<div>'+h(d.nama)+': belum repair '+d.qty+', siap kirim '+d.qty_siap_kirim+', reject '+d.reject_qty+', OS awal '+d.os_awal+(d.hilang?' <b>(tidak ada di Excel, dinolkan)</b>':'')+'</div>'}).join('')+'</div><button type="button" class="btn-primary" id="m-terapkan">Terapkan '+data.length+' customer</button>';
  $('m-terapkan').onclick=async function(){
   if(isGuest()||!confirm('Stok awal '+data.length+' customer akan diganti. Lanjutkan?'))return;
   this.disabled=true;
   var oleh=state.account.nama;
-  var a=await sb.from('wh_stok_awal').upsert(data.map(function(d){return {nama:d.nama,ukuran:d.ukuran,qty:d.qty,qty_siap_kirim:d.qty_siap_kirim,reject_qty:d.reject_qty,updated_by:oleh}}),{onConflict:'nama'});
+  var a=await sb.from('wh_stok_awal').upsert(data.map(function(d){return {nama:d.nama,ukuran:d.ukuran,qty:d.qty,qty_siap_kirim:d.qty_siap_kirim,reject_qty:d.reject_qty,os_awal:d.os_awal,updated_by:oleh}}),{onConflict:'nama'});
   var b=a.error?a:await sb.from('wh_siap_kirim').upsert(data.map(function(d){return {nama:d.nama,qty:0,updated_by:oleh}}),{onConflict:'nama'});
   if(b.error){this.disabled=false;return alert('Gagal: '+b.error.message)}
   await refetchAndRender('stokAwal');await refetchAndRender('siapKirim');
