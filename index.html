@@ -3134,7 +3134,12 @@ $('m-simpan').onclick=async function(){
 };
 $('m-template').onclick=function(){
  var rows=[['Nama Customer','Ukuran','Belum Repair','Siap Kirim','Reject','OS Awal']].concat(getKnownCustomers().map(function(c){return [c.n,c.u,0,0,0,0]}));
- var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Stok Awal WH');XLSX.writeFile(wb,'stok-awal-wh.xlsx');
+ try{
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Stok Awal WH');
+  var url=URL.createObjectURL(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  $('m-hasil').innerHTML='<a class="btn-link" download="stok-awal-wh.xlsx" href="'+url+'">Template siap ('+(rows.length-1)+' customer). Jika belum terunduh, ketuk di sini.</a>';
+  $('m-hasil').firstChild.click();
+ }catch(e){$('m-hasil').textContent='Gagal membuat template: '+e.message}
 };
 $('m-file').onchange=async function(){
  var f=this.files[0];if(!f)return;data=[];
