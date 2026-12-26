@@ -1280,6 +1280,7 @@ function dbToPengiriman(row) {
 // `siapKirimLangsung` (wh_siap_kirim, per customer) adalah penanda manual
 // untuk pallet yang loncat dari "Belum Repair" langsung ke "Siap Kirim"
 // tanpa transaksi Repair/Finishing.
+function sejakMulai(r) { return !window.kfMulai || r.tanggal >= window.kfMulai; }
 function computeWhAggregates() {
   const map = {};
   const touch = (nama, ukuran) => {
@@ -1294,11 +1295,12 @@ function computeWhAggregates() {
     return key;
   };
   Object.keys(state.stokAwal).forEach((nama) => touch(nama, state.stokAwal[nama].ukuran));
-  state.wsKeluar.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukWs += Number(r.qty) || 0; });
-  state.wsSubcont.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukSubcont += Number(r.qty) || 0; });
-  state.htProses.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].htQty += Number(r.qty) || 0; map[k].htReject += Number(r.reject) || 0; } });
-  state.repairProses.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].repairQty += Number(r.qty) || 0; map[k].repairReject += Number(r.reject) || 0; } });
-  state.pengiriman.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].pengiriman += Number(r.qty) || 0; map[k].rejectKirim += Number(r.reject) || 0; } });
+  state.wsKeluar.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukWs += Number(r.qty) || 0; });
+  state.wsSubcont.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].masukSubcont += Number(r.qty) || 0; });
+  state.htProses.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].htQty += Number(r.qty) || 0; map[k].htReject += Number(r.reject) || 0; } });
+  state.repairProses.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].repairQty += Number(r.qty) || 0; map[k].repairReject += Number(r.reject) || 0; } });
+  state.pengiriman.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].kirimSemua = (map[k].kirimSemua || 0) + (Number(r.qty) || 0); });
+  state.pengiriman.filter(sejakMulai).forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) { map[k].pengiriman += Number(r.qty) || 0; map[k].rejectKirim += Number(r.reject) || 0; } });
   state.wsPoMasuk.forEach((r) => { const k = touch(r.nama, r.ukuran); if (k) map[k].poMasuk += Number(r.qty) || 0; });
 
   return Object.values(map).map((it) => {
@@ -1321,7 +1323,7 @@ function computeWhAggregates() {
       stokAwalReject: baseline.reject || 0,
       totalMasuk, totalReject,
       stokBelumRepair, siapKirimLangsung, stokSiapKirim,
-      osKirim: it.poMasuk - it.pengiriman,
+      osKirim: it.poMasuk - (it.kirimSemua || 0),
     });
   });
 }
@@ -3108,6 +3110,67 @@ if(APP==='WH'){
  new MutationObserver(mount).observe(document.getElementById('root'),{childList:true,subtree:true});
 }
 setInterval(load,20000);setTimeout(load,3000);
+})();
+</script>
+<script>
+(function(){
+var box=document.createElement('div');box.className='card';
+function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+box.innerHTML='<div class="card-head"><div class="card-head-icon">&#128260;</div><div><div class="card-title">Sinkronkan Stok Awal dari Excel</div><div class="card-subtitle">Hasil stock opname menjadi titik awal stok WH</div></div></div><div class="form-grid"><div class="field"><label class="field-label">Tanggal Mulai Hitung</label><input type="date" class="field-input" id="m-tgl"></div><button type="button" class="btn-primary" id="m-simpan">Simpan Tanggal Mulai</button><button type="button" class="btn-link" id="m-template">Unduh template Excel</button><div class="field"><label class="field-label">Upload file Excel (.xlsx)</label><input type="file" class="field-input" id="m-file" accept=".xlsx,.xls"></div><div id="m-hasil"></div></div>';
+var $=function(i){return box.querySelector('#'+i)},data=[];
+async function muat(){
+ if(!state.account)return;
+ var q=await sb.from('app_settings').select('value').eq('key','wh_mulai_hitung').maybeSingle();
+ var v=q.data?q.data.value:'';
+ if(!q.error&&v!==(window.kfMulai||'')){window.kfMulai=v;$('m-tgl').value=v;render()}
+}
+$('m-simpan').onclick=async function(){
+ var v=$('m-tgl').value;
+ if(!v)return alert('Pilih tanggalnya dulu');
+ if(prompt('Stok hanya dihitung dari transaksi mulai '+v+'. Masukkan PIN hapus untuk melanjutkan:')!==currentPin)return alert('PIN salah, tidak disimpan');
+ var r=await sb.from('app_settings').upsert({key:'wh_mulai_hitung',value:v},{onConflict:'key'});
+ if(r.error)return alert('Gagal: '+r.error.message);
+ window.kfMulai=v;render();
+};
+$('m-template').onclick=function(){
+ var rows=[['Nama Customer','Ukuran','Belum Repair','Siap Kirim','Reject']].concat(getKnownCustomers().map(function(c){return [c.n,c.u,0,0,0]}));
+ var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Stok Awal WH');XLSX.writeFile(wb,'stok-awal-wh.xlsx');
+};
+$('m-file').onchange=async function(){
+ var f=this.files[0];if(!f)return;data=[];
+ var wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+ var rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
+ var head=(rows[0]||[]).map(function(x){return String(x).trim().toLowerCase()});
+ var col=['nama customer','ukuran','belum repair','siap kirim','reject'].map(function(n){return head.indexOf(n)});
+ if(col.indexOf(-1)>-1){$('m-hasil').textContent='Judul kolom tidak cocok. Gunakan template.';return}
+ var salah=[],map={};
+ rows.slice(1).forEach(function(r,i){
+  var nama=String(r[col[0]]).trim();if(!nama)return;
+  var n=col.slice(2).map(function(c){return Number(r[c]||0)});
+  if(n.some(function(x){return !(x>=0)||x%1})||map[normKey(nama)])return salah.push(i+2);
+  var lama=Object.keys(state.stokAwal).find(function(k){return normKey(k)===normKey(nama)});
+  map[normKey(nama)]={nama:lama||nama,ukuran:String(r[col[1]]).trim(),qty:n[0],qty_siap_kirim:n[1],reject_qty:n[2]};
+ });
+ if(salah.length){$('m-hasil').textContent='Perbaiki baris (angka tidak valid atau nama ganda): '+salah.join(', ');return}
+ data=Object.values(map);
+ Object.keys(state.stokAwal).forEach(function(k){if(!map[normKey(k)])data.push({nama:k,ukuran:state.stokAwal[k].ukuran||'',qty:0,qty_siap_kirim:0,reject_qty:0,hilang:true})});
+ $('m-hasil').innerHTML='<div class="record-meta">'+data.map(function(d){return '<div>'+h(d.nama)+': belum repair '+d.qty+', siap kirim '+d.qty_siap_kirim+', reject '+d.reject_qty+(d.hilang?' <b>(tidak ada di Excel, dinolkan)</b>':'')+'</div>'}).join('')+'</div><button type="button" class="btn-primary" id="m-terapkan">Terapkan '+data.length+' customer</button>';
+ $('m-terapkan').onclick=async function(){
+  if(isGuest()||!confirm('Stok awal '+data.length+' customer akan diganti. Lanjutkan?'))return;
+  this.disabled=true;
+  var oleh=state.account.nama;
+  var a=await sb.from('wh_stok_awal').upsert(data.map(function(d){return {nama:d.nama,ukuran:d.ukuran,qty:d.qty,qty_siap_kirim:d.qty_siap_kirim,reject_qty:d.reject_qty,updated_by:oleh}}),{onConflict:'nama'});
+  var b=a.error?a:await sb.from('wh_siap_kirim').upsert(data.map(function(d){return {nama:d.nama,qty:0,updated_by:oleh}}),{onConflict:'nama'});
+  if(b.error){this.disabled=false;return alert('Gagal: '+b.error.message)}
+  await refetchAndRender('stokAwal');await refetchAndRender('siapKirim');
+  $('m-hasil').textContent='Stok awal diperbarui oleh '+oleh+'.';
+ };
+};
+new MutationObserver(function(){
+ if(!state.account||isGuest()||state.tab!=='pengaturan'||state.settingsSection!=='baseline')return box.remove();
+ var body=document.querySelector('.tab-body');if(body&&box.parentNode!==body)body.appendChild(box);
+}).observe(document.getElementById('root'),{childList:true,subtree:true});
+setInterval(muat,5000);
 })();
 </script>
 </body>
