@@ -783,11 +783,15 @@ html.t-night body::before{background:linear-gradient(rgba(214,224,246,.8),rgba(2
 
 html.guest .card:has(#ht-submit),html.guest .card:has(#repair-submit),html.guest .card:has(#kirim-submit){display:none}
 
-/* ===== Sidebar: gradasi orange, blok aktif biru ===== */
+/* ===== Sidebar: oranye lembut (sama dengan kartu Kirim Hari Ini), blok aktif biru ===== */
 @media(min-width:1024px){
-.tab-bar{background:linear-gradient(180deg,#C2510F 0%,#D9601A 42%,rgba(227,105,40,.55) 100%),var(--pm) 78% bottom/cover no-repeat,#B84A0C}
-.tab-bar .tab-btn{color:#fff;background:transparent}
-.tab-bar .tab-btn.active{background:#1F4FD8;color:#fff;box-shadow:0 6px 16px -6px rgba(10,30,100,.6)}
+.tab-bar{background:linear-gradient(180deg,rgba(255,249,241,.7) 0%,rgba(253,234,211,.7) 55%,rgba(253,234,211,.49) 100%),var(--pm) 78% bottom/cover no-repeat;border-right:1px solid #F8DDBC}
+.tab-bar{box-shadow:6px 0 18px -6px rgba(30,42,74,.25);z-index:20;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(227,105,40,.45) transparent}
+.tab-bar::after{color:#1E2A4A}
+.tab-bar .tab-btn{color:#3A2A20;background:transparent}
+.tab-bar .tab-btn .tab-icon{filter:brightness(0);opacity:.75}
+.tab-bar .tab-btn.active{background:#1F4FD8;color:#fff;box-shadow:0 6px 16px -8px rgba(31,79,216,.6)}
+.tab-bar .tab-btn.active .tab-icon{filter:brightness(0) invert(1);opacity:1}
 .tab-bar .tab-btn.active::after{display:none}
 }
 </style>
