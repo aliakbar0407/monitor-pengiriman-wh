@@ -782,17 +782,25 @@ html.t-night body::before{background:linear-gradient(rgba(214,224,246,.8),rgba(2
 @media(max-width:1023px){.dashboard-greeting{display:none}}
 
 html.guest .card:has(#ht-submit),html.guest .card:has(#repair-submit),html.guest .card:has(#kirim-submit){display:none}
+
+/* ===== Sidebar: gradasi orange, blok aktif biru ===== */
+@media(min-width:1024px){
+.tab-bar{background:linear-gradient(180deg,#C2510F 0%,#D9601A 42%,rgba(227,105,40,.55) 100%),var(--pm) 78% bottom/cover no-repeat,#B84A0C}
+.tab-bar .tab-btn{color:#fff;background:transparent}
+.tab-bar .tab-btn.active{background:#1F4FD8;color:#fff;box-shadow:0 6px 16px -6px rgba(10,30,100,.6)}
+.tab-bar .tab-btn.active::after{display:none}
+}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest?v=3">
 <meta name="theme-color" content="#1C3C9E">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MDP WH">
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=3">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
 <script>(function(){function a(){var h=new Date().getHours();document.documentElement.classList.toggle('t-night',!(h>=6&&h<18));}a();setInterval(a,300000);if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}})();</script>
 </head>
 <body>
