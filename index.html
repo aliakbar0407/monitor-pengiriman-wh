@@ -810,6 +810,7 @@ html.guest .card:has(#ht-submit),html.guest .card:has(#repair-submit),html.guest
 #po-view #po-kartu{margin-bottom:22px!important}
 #po-view .kf-unduh{margin:0 0 22px!important}
 @media(min-width:960px){#po-view #po-kartu{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media(min-width:960px){#po-view{width:100%;max-width:1040px;margin:0 auto;padding:0 12px;box-sizing:border-box}}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3383,10 +3384,14 @@ function kartu(){
  var x=infoCard('PO Masuk Bulan Ini',f(p),'pcs','good',docCheckIconSvg(),'dari input WS')+infoCard('Pengiriman Bulan Ini',f(k),'pcs','neutral',truckIconSvg(),'dari WH')+infoCard('PO In vs Kirim',p?String(Math.round(k/p*100)):'0','%','warn',truckIconSvg(),f(k)+' / '+f(p)+' pcs, selisih '+f(p-k));
  var el=card.querySelector('#po-kartu');if(el.dataset.isi!==x){el.dataset.isi=x;el.innerHTML=x}
 }
+function periode(){
+ var a=card.querySelector('#po-dari').value,b=card.querySelector('#po-sampai').value,f=function(d){return d.split('-').reverse().join('/')};
+ return a||b?'<div style="margin-bottom:10px;font-size:13px">Periode: '+(a?f(a):'awal')+' – '+(b?f(b):'sekarang')+'</div>':'';
+}
 async function unduh(){
  var b=card.querySelector('#po-unduh'),box=document.createElement('div');
  box.style.cssText='position:fixed;left:-10000px;top:0;width:1100px;background:#fff;padding:28px;color:#1E2A4A';
- box.innerHTML='<div style="font-size:22px;font-weight:800">MD Palletindo</div><div style="font-weight:700;color:#C2510F;border-bottom:3px solid #344DA1;padding-bottom:10px;margin-bottom:12px">RESUME PO MASUK</div><div id="kf-kartu" class="stat-grid" style="grid-template-columns:repeat(3,1fr)">'+card.querySelector('#po-kartu').innerHTML+'</div>'+card.querySelector('#po-isi').innerHTML+'<div style="margin-top:12px;font-size:12px;color:#9AA3BE">Dicetak '+new Date().toLocaleString('id-ID')+'</div>';
+ box.innerHTML='<div style="font-size:22px;font-weight:800">MD Palletindo</div><div style="font-weight:700;color:#C2510F;border-bottom:3px solid #344DA1;padding-bottom:10px;margin-bottom:12px">RESUME PO MASUK</div>'+periode()+'<div id="kf-kartu" class="stat-grid" style="grid-template-columns:repeat(3,1fr)">'+card.querySelector('#po-kartu').innerHTML+'</div>'+card.querySelector('#po-isi').innerHTML+'<div style="margin-top:12px;font-size:12px;color:#9AA3BE">Dicetak '+new Date().toLocaleString('id-ID')+'</div>';
  document.body.appendChild(box);b.disabled=true;
  try{var c=await html2canvas(box,{scale:2,backgroundColor:'#ffffff'});var a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.92);a.download='Resume-PO-Masuk-'+new Date().toLocaleDateString('en-CA')+'.jpg';a.click()}
  catch(e){alert('Gagal membuat JPG: '+e.message)}
@@ -3395,13 +3400,14 @@ async function unduh(){
 function tabel(){
  if(!card)return;kartu();
  var cari=n(card.querySelector('#po-cari').value),f=card.querySelector('#po-filter').value;
- var rows=daftar.filter(function(p){var s=window.poStatus[p.id];return (!f||s.status===f)&&(!cari||n(p.nama+' '+p.no_po+' '+p.no_reff).indexOf(cari)>-1)});
+ var dari=card.querySelector('#po-dari').value,sampai=card.querySelector('#po-sampai').value;
+ var rows=daftar.filter(function(p){var s=window.poStatus[p.id],t=String(p.tanggal).slice(0,10);return (!dari||t>=dari)&&(!sampai||t<=sampai)&&(!f||s.status===f)&&(!cari||n(p.nama+' '+p.no_po+' '+p.no_reff).indexOf(cari)>-1)});
  var tgl=function(d){return d?String(d).slice(0,10).split('-').reverse().join('/'):'-'};
  card.querySelector('#po-isi').innerHTML='<table class="report-table" style="width:100%;min-width:720px"><thead><tr><th>Tanggal</th><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty</th><th>No PO</th><th>No. Reff</th><th>Jadwal Kirim</th><th>Status</th></tr></thead><tbody>'+(rows.map(function(p){return '<tr><td>'+tgl(p.tanggal)+'</td><td>'+h(p.nama)+'</td><td>'+h(p.ukuran||'-')+'</td><td class="num qty">'+Number(p.qty||0).toLocaleString('id-ID')+'</td><td>'+h(p.no_po||'-')+'</td><td>'+h(p.no_reff||'-')+'</td><td>'+tgl(p.tgl_kirim)+'</td><td>'+badge(window.poStatus[p.id])+'</td></tr>'}).join('')||'<tr><td colspan="8">Tidak ada data.</td></tr>')+'</tbody></table>';
 }
 if(APP==='WH'){
  card=document.createElement('div');
- card.innerHTML='<div id="po-kartu" class="stat-grid"></div><div class="kf-unduh"><button type="button" class="btn-primary" id="po-unduh">&#128196; Unduh Resume PO Masuk (JPG)</button></div><div class="card"><div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">PO Masuk</div><div class="card-subtitle">Dari input WS. Hanya untuk dilihat</div></div></div><input class="field-input" id="po-cari" placeholder="Cari customer, No PO, No Reff" style="margin-bottom:8px"><select class="field-input" id="po-filter" style="margin-bottom:10px"><option value="">Semua status</option><option>Belum produksi</option><option>Belum kirim</option><option>Selesai</option></select><div id="po-isi" style="overflow-x:auto">Memuat...</div></div>';
+ card.innerHTML='<div id="po-kartu" class="stat-grid"></div><div class="kf-unduh"><button type="button" class="btn-review" id="po-unduh">&#128196; Unduh Resume PO Masuk (JPG)</button></div><div class="card"><div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">PO Masuk</div><div class="card-subtitle">Dari input WS. Hanya untuk dilihat</div></div></div><input class="field-input" id="po-cari" placeholder="Cari customer, No PO, No Reff" style="margin-bottom:8px"><div style="display:flex;gap:8px;margin-bottom:8px"><label style="flex:1;min-width:0" class="field-label">Dari Tanggal<input type="date" class="field-input" id="po-dari"></label><label style="flex:1;min-width:0" class="field-label">Sampai Tanggal<input type="date" class="field-input" id="po-sampai"></label></div><select class="field-input" id="po-filter" style="margin-bottom:10px"><option value="">Semua status</option><option>Belum produksi</option><option>Belum kirim</option><option>Selesai</option></select><div id="po-isi" style="overflow-x:auto">Memuat...</div></div>';
  card.oninput=tabel;card.querySelector('#po-unduh').onclick=unduh;
 }
 new MutationObserver(function(){
@@ -3423,6 +3429,46 @@ function pindah(){
 }
 new MutationObserver(pindah).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
 pindah();
+})();
+</script>
+<script>
+(function(){
+var h=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})};
+var f=function(x){return x?Number(x).toLocaleString('id-ID'):'-'};
+var tgl=function(d){return String(d).split('-').reverse().join('/')};
+var btn=document.createElement('button');btn.type='button';btn.className='btn-review';btn.innerHTML='&#128269; Cek Mutasi Pallet per Customer';
+var box=null;
+function hitung(){
+ var nama=normKey(box.querySelector('#mu-nama').value),a=box.querySelector('#mu-dari').value,b=box.querySelector('#mu-sampai').value,hari={},tot=[0,0,0,0];
+ var add=function(list,i,field){list.forEach(function(r){if(normKey(r.nama)!==nama||r.tanggal<a||r.tanggal>b)return;var v=Number(r[field])||0;if(!v)return;(hari[r.tanggal]=hari[r.tanggal]||[0,0,0,0])[i]+=v;tot[i]+=v})};
+ add(state.wsKeluar,0,'qty');add(state.wsSubcont,0,'qty');add(state.repairProses,1,'qty');add(state.pengiriman,2,'qty');
+ add(state.htProses,3,'reject');add(state.repairProses,3,'reject');add(state.pengiriman,3,'reject');
+ var hasil=box.querySelector('#mu-hasil');
+ if(!nama){hasil.innerHTML='<div class="empty-state"><span>Ketik atau pilih nama customer.</span></div>';return}
+ var st=computeWhAggregates().find(function(x){return normKey(x.nama)===nama});
+ var stok=st?Math.max(st.stokBelumRepair,0)+Math.max(st.stokSiapKirim,0):0;
+ var baris=function(l,v){return '<tr><td>'+l+'</td>'+v.map(function(x){return '<td class="num qty">'+f(x)+'</td>'}).join('')+'</tr>'};
+ hasil.innerHTML='<div class="record-meta" style="margin:10px 0"><b>'+h(box.querySelector('#mu-nama').value)+'</b> · '+tgl(a)+' – '+tgl(b)+'<br>Stok WH saat ini: <b>'+stok.toLocaleString('id-ID')+' pcs</b></div><div style="overflow-x:auto"><table class="report-table" style="width:100%"><thead><tr><th>Tanggal</th><th class="num">Masuk</th><th class="num">Repair</th><th class="num">Kirim</th><th class="num">Reject</th></tr></thead><tbody>'+(Object.keys(hari).sort().map(function(d){return baris(tgl(d),hari[d])}).join('')||'<tr><td colspan="5">Tidak ada mutasi pada periode ini.</td></tr>')+baris('<b>Total</b>',tot)+'</tbody></table></div>';
+}
+async function unduh(){
+ try{var c=await html2canvas(box.querySelector('#mu-hasil'),{scale:2,backgroundColor:'#ffffff'});var a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.92);a.download='Mutasi-Pallet-WH-'+todayISO()+'.jpg';a.click()}catch(e){alert('Gagal membuat JPG: '+e.message)}
+}
+btn.onclick=function(){
+ box=document.createElement('div');box.style.cssText='position:fixed;inset:0;z-index:960;background:rgba(14,24,64,.55);overflow:auto;padding:24px 14px';
+ box.innerHTML='<div class="card" style="max-width:720px;margin:0 auto"><div class="card-head"><div class="card-head-icon">&#128269;</div><div style="flex:1"><div class="card-title">Cek Mutasi Pallet</div><div class="card-subtitle">Per customer di WH</div></div><button type="button" id="mu-x" style="width:36px;height:36px;border-radius:12px;border:1px solid #DDE7FA;background:#F0F4FF;font-weight:700">&#10005;</button></div><div class="field"><label class="field-label">Nama Customer</label><input class="field-input" id="mu-nama" list="mu-list" autocomplete="off" placeholder="Ketik atau pilih nama customer"><datalist id="mu-list">'+getKnownCustomers().map(function(c){return '<option value="'+h(c.n)+'">'}).join('')+'</datalist></div><div class="field"><label class="field-label">Dari Tanggal</label><input type="date" class="field-input" id="mu-dari" value="'+todayISO().slice(0,8)+'01"></div><div class="field"><label class="field-label">Sampai Tanggal</label><input type="date" class="field-input" id="mu-sampai" value="'+todayISO()+'"></div><div id="mu-hasil" style="background:#fff;padding:4px"></div><button type="button" class="btn-primary" id="mu-unduh" style="margin-top:10px;width:100%">Unduh JPG</button></div>';
+ box.oninput=hitung;
+ box.querySelector('#mu-x').onclick=function(){box.remove()};
+ box.querySelector('#mu-unduh').onclick=unduh;
+ document.body.appendChild(box);hitung();
+};
+new MutationObserver(function(){
+ var body=document.querySelector('.tab-body');
+ if(state.tab!=='stok'||!body){if(btn.parentNode)btn.remove();return}
+ if(body.contains(btn))return;
+ var w=body.querySelector('.kf-unduh');
+ if(!w){w=document.createElement('div');w.className='kf-unduh';var g=body.querySelectorAll('.stat-grid');if(g.length)g[g.length-1].after(w);else body.prepend(w)}
+ w.appendChild(btn);
+}).observe(document.getElementById('root'),{childList:true,subtree:true});
 })();
 </script>
 </body>
