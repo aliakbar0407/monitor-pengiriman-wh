@@ -803,6 +803,10 @@ html.guest .card:has(#ht-submit),html.guest .card:has(#repair-submit),html.guest
 .stat-card[data-dash-card="stok"] .stat-card-icon{background:linear-gradient(135deg,#3DAA6D,#23804C);color:#fff}
 .stat-card[data-dash-card="stok"] .stat-card-value{color:#2F8F5B}
 @media(max-width:520px){.tab-bar .tab-btn{min-width:0;flex:1 1 0;padding-left:0;padding-right:0;font-size:9.5px}}
+.report-table-wrap{width:100%!important}
+.report-card table.report-table{width:100%!important}
+.kf-unduh{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;grid-column:1/-1;width:100%}
+.kf-unduh>button{width:100%;margin:0!important}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3336,7 +3340,7 @@ setInterval(ambil,3000);
 </script>
 <script>
 (function(){
-var APP='WH',daftar=[],sibuk=false;window.poStatus={};
+var APP='WH',kirim=[],daftar=[],sibuk=false;window.poStatus={};
 var n=function(x){return String(x==null?'':x).trim().toLowerCase()};
 var h=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})};
 var W={'Belum produksi':'#D93A3C','Belum kirim':'#B5651D','Selesai':'#2F8F5B'};
@@ -3345,7 +3349,7 @@ async function semua(t,c){var out=[];for(var i=0;;i+=1000){var q=await sb.from(t
 async function hitung(){
  if(sibuk||!state.account||state.account.guest)return;sibuk=true;
  try{
-  var po=await semua('po_masuk','*'),krm=await semua('wh_pengiriman','id,nama,qty,no_po,no_reff'),prd=await semua('produksi','id,nama,qty');
+  var po=await semua('po_masuk','*'),krm=await semua('wh_pengiriman','id,tanggal,nama,qty,no_po,no_reff'),prd=await semua('produksi','id,nama,qty');
   var oa=await sb.from('os_awal').select('nama,qty');if(oa.error)throw oa.error;
   var os={},tambah=function(k,v){os[k]=(os[k]||0)+(Number(v)||0)};
   oa.data.forEach(function(r){tambah(n(r.nama),r.qty)});po.forEach(function(r){tambah(n(r.nama),r.qty)});prd.forEach(function(r){tambah(n(r.nama),-r.qty)});
@@ -3358,7 +3362,7 @@ async function hitung(){
    var s=rest<=0?'Selesai':kurang>0?'Belum produksi':'Belum kirim';
    hasil[p.id]={status:s,teks:s+(p._kirim&&rest>0?' · '+p._kirim+'/'+p.qty:'')+(p.no_po?'':' · tanpa No PO')};
   });
-  window.poStatus=hasil;daftar=po.slice().reverse();pasang();tabel();
+  window.poStatus=hasil;daftar=po.slice().reverse();kirim=krm;pasang();tabel();
  }catch(e){console.error(e)}finally{sibuk=false}
 }
 function pasang(){
@@ -3370,23 +3374,52 @@ function pasang(){
  });
 }
 var card;
+function kartu(){
+ var bln=new Date().toLocaleDateString('en-CA').slice(0,7),jml=function(a){return a.filter(function(r){return String(r.tanggal).slice(0,7)===bln}).reduce(function(s,r){return s+(Number(r.qty)||0)},0)};
+ var p=jml(daftar),k=jml(kirim),f=function(x){return x.toLocaleString('id-ID')};
+ var x=infoCard('PO Masuk Bulan Ini',f(p),'pcs','good',docCheckIconSvg(),'dari input WS')+infoCard('Pengiriman Bulan Ini',f(k),'pcs','neutral',truckIconSvg(),'dari WH')+infoCard('PO In vs Kirim',p?String(Math.round(k/p*100)):'0','%','warn',truckIconSvg(),f(k)+' / '+f(p)+' pcs, selisih '+f(p-k));
+ var el=card.querySelector('#po-kartu');if(el.dataset.isi!==x){el.dataset.isi=x;el.innerHTML=x}
+}
+async function unduh(){
+ var b=card.querySelector('#po-unduh'),box=document.createElement('div');
+ box.style.cssText='position:fixed;left:-10000px;top:0;width:1100px;background:#fff;padding:28px;color:#1E2A4A';
+ box.innerHTML='<div style="font-size:22px;font-weight:800">MD Palletindo</div><div style="font-weight:700;color:#C2510F;border-bottom:3px solid #344DA1;padding-bottom:10px;margin-bottom:12px">RESUME PO MASUK</div><div id="kf-kartu" class="stat-grid" style="grid-template-columns:repeat(3,1fr)">'+card.querySelector('#po-kartu').innerHTML+'</div>'+card.querySelector('#po-isi').innerHTML+'<div style="margin-top:12px;font-size:12px;color:#9AA3BE">Dicetak '+new Date().toLocaleString('id-ID')+'</div>';
+ document.body.appendChild(box);b.disabled=true;
+ try{var c=await html2canvas(box,{scale:2,backgroundColor:'#ffffff'});var a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.92);a.download='Resume-PO-Masuk-'+new Date().toLocaleDateString('en-CA')+'.jpg';a.click()}
+ catch(e){alert('Gagal membuat JPG: '+e.message)}
+ box.remove();b.disabled=false;
+}
 function tabel(){
- if(!card)return;
+ if(!card)return;kartu();
  var cari=n(card.querySelector('#po-cari').value),f=card.querySelector('#po-filter').value;
  var rows=daftar.filter(function(p){var s=window.poStatus[p.id];return (!f||s.status===f)&&(!cari||n(p.nama+' '+p.no_po+' '+p.no_reff).indexOf(cari)>-1)});
  var tgl=function(d){return d?String(d).slice(0,10).split('-').reverse().join('/'):'-'};
  card.querySelector('#po-isi').innerHTML='<table class="report-table" style="width:100%;min-width:720px"><thead><tr><th>Tanggal</th><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty</th><th>No PO</th><th>No. Reff</th><th>Jadwal Kirim</th><th>Status</th></tr></thead><tbody>'+(rows.map(function(p){return '<tr><td>'+tgl(p.tanggal)+'</td><td>'+h(p.nama)+'</td><td>'+h(p.ukuran||'-')+'</td><td class="num qty">'+Number(p.qty||0).toLocaleString('id-ID')+'</td><td>'+h(p.no_po||'-')+'</td><td>'+h(p.no_reff||'-')+'</td><td>'+tgl(p.tgl_kirim)+'</td><td>'+badge(window.poStatus[p.id])+'</td></tr>'}).join('')||'<tr><td colspan="8">Tidak ada data.</td></tr>')+'</tbody></table>';
 }
 if(APP==='WH'){
- card=document.createElement('div');card.className='card';
- card.innerHTML='<div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">PO Masuk</div><div class="card-subtitle">Dari input WS. Hanya untuk dilihat</div></div></div><input class="field-input" id="po-cari" placeholder="Cari customer, No PO, No Reff" style="margin-bottom:8px"><select class="field-input" id="po-filter" style="margin-bottom:10px"><option value="">Semua status</option><option>Belum produksi</option><option>Belum kirim</option><option>Selesai</option></select><div id="po-isi" style="overflow-x:auto">Memuat...</div>';
- card.oninput=tabel;
+ card=document.createElement('div');
+ card.innerHTML='<div id="po-kartu" class="stat-grid"></div><div class="kf-unduh"><button type="button" class="btn-primary" id="po-unduh">&#128196; Unduh Resume PO Masuk (JPG)</button></div><div class="card"><div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">PO Masuk</div><div class="card-subtitle">Dari input WS. Hanya untuk dilihat</div></div></div><input class="field-input" id="po-cari" placeholder="Cari customer, No PO, No Reff" style="margin-bottom:8px"><select class="field-input" id="po-filter" style="margin-bottom:10px"><option value="">Semua status</option><option>Belum produksi</option><option>Belum kirim</option><option>Selesai</option></select><div id="po-isi" style="overflow-x:auto">Memuat...</div></div>';
+ card.oninput=tabel;card.querySelector('#po-unduh').onclick=unduh;
 }
 new MutationObserver(function(){
  pasang();if(!card)return;
  var el=document.getElementById('po-view');if(el&&card.parentNode!==el){el.appendChild(card);if(!daftar.length)hitung();else tabel()}
 }).observe(document.body,{childList:true,subtree:true});
 setInterval(hitung,20000);setTimeout(hitung,3000);
+})();
+</script>
+<script>
+(function(){
+function pindah(){
+ var body=document.querySelector('.tab-body');if(!body)return;
+ var tombol=Array.from(body.querySelectorAll('button')).filter(function(b){return /unduh/i.test(b.textContent)&&/jpg|resume/i.test(b.textContent)&&!b.closest('.kf-unduh')});
+ if(!tombol.length)return;
+ var w=body.querySelector('.kf-unduh');
+ if(!w){w=document.createElement('div');w.className='kf-unduh';var g=body.querySelectorAll('.stat-grid');if(g.length)g[g.length-1].after(w);else body.prepend(w)}
+ tombol.forEach(function(b){if(b.id){var lama=w.querySelector('#'+b.id);if(lama)lama.remove()}w.appendChild(b)});
+}
+new MutationObserver(pindah).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
+pindah();
 })();
 </script>
 </body>
