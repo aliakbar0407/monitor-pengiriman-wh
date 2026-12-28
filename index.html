@@ -797,6 +797,9 @@ html.guest .card:has(#ht-submit),html.guest .card:has(#repair-submit),html.guest
 .tab-bar .tab-btn.active .tab-icon{filter:brightness(0) invert(1);opacity:1}
 .tab-bar .tab-btn.active::after{display:none}
 }
+.stat-grid.grid-rr{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+@media(max-width:699px){.stat-grid.grid-rr{grid-template-columns:minmax(0,1fr)!important}}
+.stat-grid.grid-rr>*{grid-column:auto!important}
 .stat-card[data-dash-card="stok"] .stat-card-icon{background:linear-gradient(135deg,#3DAA6D,#23804C);color:#fff}
 .stat-card[data-dash-card="stok"] .stat-card-value{color:#2F8F5B}
 </style>
@@ -2238,7 +2241,7 @@ function renderDashboardTab() {
         statCard('masuk', 'Masuk Hari Ini', fmtNum(masukHariIni), 'pcs', 'neutral', downloadIconSvg(), 'dari WS + subcont') +
         statCard('ht', 'Proses HT Berlangsung', fmtNum(jumlahQty(dalamKd())), 'pcs', 'warn', flameIconSvg(), HT_CHAMBERS.map((c) => c + ': ' + fmtNum(jumlahQty(dalamKd().filter((r) => r.chamber === c)))).join(' · ')) +
       '</div>' +
-      '<div class="stat-grid">' +
+      '<div class="stat-grid grid-rr">' +
         statCard('repair', 'Hasil Repair/Finishing', fmtNum(jumlahQty(state.repairProses.filter((r) => r.tanggal === today))), 'pcs', 'good', hammerIconSvg(), 'hari ini') +
         statCard('repair', 'Reject Hari Ini', fmtNum([].concat(state.htProses, state.repairProses, state.pengiriman).filter((r) => r.tanggal === today).reduce((s, r) => s + (Number(r.reject) || 0), 0)), 'pcs', 'danger', rejectIconSvg(), 'akumulasi ' + fmtNum(totalReject) + ' pcs') +
       '</div>' +
