@@ -1222,7 +1222,7 @@ function dbToWsSubcont(row) {
   return { id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.status === 'menunggu' ? 0 : (row.qty_terima != null ? row.qty_terima : (row.qty || 0)), sumber: row.sumber, inputWh: row.input_wh, createdBy: row.created_by || '', updatedBy: row.updated_by || '', subcontNama: row.sumber === 'wh' ? 'Rakit WH' : (row.subcont_nama || '') };
 }
 function dbToWsPo(row) {
-  return { id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0, tglKirim: row.tgl_kirim || '' };
+  return { id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0, tglKirim: row.tgl_kirim || '', noPo: row.no_po || '', noReff: row.no_reff || '' };
 }
 const HT_CHAMBERS = ['KD1', 'KD2', 'KD Kontainer'];
 function htToDb(r) {
@@ -1260,7 +1260,7 @@ function dbToRepair(row) {
 function pengirimanToDb(r) {
   return {
     id: r.id, tanggal: r.tanggal, nama: r.nama, ukuran: r.ukuran || '', qty: Number(r.qty) || 0,
-    reject_qty: Number(r.reject) || 0, nopol: r.nopol || '', catatan: r.catatan || '',
+    reject_qty: Number(r.reject) || 0, nopol: r.nopol || '', catatan: r.catatan || '', no_po: r.noPo || '', no_reff: r.noReff || '',
     logged_at: r.loggedAt || new Date().toISOString(),
     created_by: r.created_by || (state.account ? state.account.nama : ''),
     updated_by: r.updated_by || (state.account ? state.account.nama : ''),
@@ -1269,7 +1269,7 @@ function pengirimanToDb(r) {
 function dbToPengiriman(row) {
   return {
     id: row.id, tanggal: row.tanggal, nama: row.nama, ukuran: row.ukuran || '', qty: row.qty || 0,
-    reject: row.reject_qty || 0, nopol: row.nopol || '', catatan: row.catatan || '',
+    reject: row.reject_qty || 0, nopol: row.nopol || '', catatan: row.catatan || '', noPo: row.no_po || '', noReff: row.no_reff || '',
     loggedAt: row.logged_at || '', created_by: row.created_by || '', updated_by: row.updated_by || '',
   };
 }
@@ -2582,9 +2582,13 @@ function renderKirimTab() {
         '<div class="form-grid">' +
           '<div class="field"><label class="field-label">Tanggal Kirim</label><input type="date" id="kirim-tanggal" class="field-input" value="' + esc(isEdit ? editRecord.tanggal : todayISO()) + '"></div>' +
           customerFieldMarkup('kirim-nama', isEdit ? editRecord.nama : '', isEdit ? editRecord.ukuran : '') +
-          '<div class="field"><label class="field-label">Qty Terkirim (pcs)</label><input type="number" min="0" id="kirim-qty" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.qty : '') + '"></div>' +
-          '<div class="field"><label class="field-label">Qty Reject (pcs)</label><input type="number" min="0" id="kirim-reject" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.reject : '') + '"></div>' +
-          '<div class="field"><label class="field-label">No. Polisi</label><input id="kirim-nopol" class="field-input mono" placeholder="B 1234 XYZ" value="' + esc(isEdit ? editRecord.nopol : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Ukuran</label><input id="kirim-uk" class="field-input" placeholder="Contoh: 110x110x14" value="' + esc(isEdit ? editRecord.ukuran || '' : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Qty Kirim (pcs)</label><input type="number" min="0" id="kirim-qty" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.qty : '') + '"></div>' +
+          '<div class="field"><label class="field-label">No. PO</label><input id="kirim-po" class="field-input" list="kirim-po-list" placeholder="Pilih atau ketik No. PO" autocomplete="off" value="' + esc(isEdit ? editRecord.noPo || '' : '') + '"></div>' +
+          '<datalist id="kirim-po-list"></datalist>' +
+          '<div class="field"><label class="field-label">No. Reff</label><input id="kirim-reff" class="field-input" placeholder="No. Reff" value="' + esc(isEdit ? editRecord.noReff || '' : '') + '"></div>' +
+          '<div class="field" style="display:none"><label class="field-label">Qty Reject (pcs)</label><input type="number" min="0" id="kirim-reject" class="field-input mono" placeholder="0" value="' + esc(isEdit ? editRecord.reject : '') + '"></div>' +
+          '<div class="field"><label class="field-label">Nopol Truk</label><input id="kirim-nopol" class="field-input mono" placeholder="B 1234 XYZ" value="' + esc(isEdit ? editRecord.nopol : '') + '"></div>' +
           '<div class="field"><label class="field-label">Catatan</label><input id="kirim-catatan" class="field-input" placeholder="Opsional" value="' + esc(isEdit ? editRecord.catatan : '') + '"></div>' +
           '<button type="button" id="kirim-submit" class="btn-primary">' + (isEdit ? '&#10003; Simpan Perubahan' : '+ Simpan Pengiriman') + '</button>' +
         '</div>' +
@@ -2598,6 +2602,7 @@ function renderKirimTab() {
             '<div class="record-main">' +
               '<div class="record-name">' + esc(r.nama) + (r.reject > 0 ? ' <span class="type-tag keluar">REJECT ' + fmtNum(r.reject) + '</span>' : '') + '</div>' +
               '<div class="record-meta">' + esc(r.ukuran || '-') + ' &middot; ' + fmtDate(r.tanggal) + (r.nopol ? ' &middot; ' + esc(r.nopol) : '') + '</div>' +
+              (r.noPo || r.noReff ? '<div class="record-meta small">PO ' + esc(r.noPo || '-') + ' &middot; Reff ' + esc(r.noReff || '-') + '</div>' : '') +
               '<div class="record-meta small">' + (actorLabel(r) || '-') + '</div>' +
               (r.catatan ? '<div class="record-note">' + esc(r.catatan) + '</div>' : '') +
             '</div>' +
@@ -2612,13 +2617,22 @@ function renderKirimTab() {
 }
 function bindKirimEvents() {
   bindCustomerField('kirim-nama');
+  (function () {
+    const $ = (i) => document.getElementById(i);
+    const milik = () => state.wsPoMasuk.filter((p) => p.noPo && normKey(p.nama) === normKey($('kirim-nama-input').value));
+    const isi = () => { $('kirim-po-list').innerHTML = milik().map((p) => '<option value="' + esc(p.noPo) + '">' + esc((p.noReff ? 'Reff ' + p.noReff + ' · ' : '') + p.ukuran + ' · ' + p.qty + ' pcs') + '</option>').join(''); };
+    $('kirim-nama-input').addEventListener('input', () => { isi(); if ($('kirim-nama-ukuran-value').value) $('kirim-uk').value = $('kirim-nama-ukuran-value').value; });
+    $('kirim-po').addEventListener('change', () => { const p = milik().find((x) => x.noPo === $('kirim-po').value); if (p) { $('kirim-reff').value = p.noReff; if (p.ukuran) $('kirim-uk').value = p.ukuran; } });
+    isi();
+  })();
   document.getElementById('kirim-submit').addEventListener('click', () => {
     const nama = fieldNama('kirim-nama');
     const qty = document.getElementById('kirim-qty').value;
     if (!nama || !qty) return;
     const record = {
       tanggal: document.getElementById('kirim-tanggal').value || todayISO(),
-      nama: nama, ukuran: fieldUkuran('kirim-nama'), qty: Number(qty),
+      nama: nama, ukuran: document.getElementById('kirim-uk').value.trim(), qty: Number(qty),
+      noPo: document.getElementById('kirim-po').value.trim(), noReff: document.getElementById('kirim-reff').value.trim(),
       reject: Number(document.getElementById('kirim-reject').value || 0),
       nopol: document.getElementById('kirim-nopol').value,
       catatan: document.getElementById('kirim-catatan').value,
