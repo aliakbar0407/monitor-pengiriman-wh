@@ -2812,6 +2812,10 @@ function closeSettings() { if (state.tab === 'pengaturan') state.tab = 'dashboar
 
 const SETTINGS_MENU = [
   { key: 'baseline', icon: '&#128203;', title: 'Atur Stok Awal (+ Reject)', sub: 'Stok Awal & reject per customer' },
+  { key: 'ai', icon: '&#10024;', title: 'AI Assist', sub: 'Tampilkan atau sembunyikan tombol AI Assist' },
+  { key: 'truck', icon: '&#128666;', title: 'Daftar Nopol Truk', sub: 'Muncul sebagai pilihan cepat di menu Kirim' },
+  { key: 'team', icon: '&#128101;', title: 'Anggota Tim', sub: 'Semua orang yang terdaftar di aplikasi ini' },
+  { key: 'biometric', icon: '&#128272;', title: 'Sidik Jari / Face ID', sub: 'Masuk cepat tanpa mengetik password di perangkat ini' },
   { key: 'riwayat', icon: '&#128465;', title: 'Riwayat Hapus', sub: 'Lihat dan pulihkan data yang dihapus' },
   { key: 'profile', icon: '&#128100;', title: 'Edit Profil', sub: 'Nama dan bagian akun' },
   { key: 'password', icon: '&#128273;', title: 'Ganti Password', sub: 'Password dipakai untuk masuk ke aplikasi' },
@@ -2857,7 +2861,7 @@ function renderSettingsMenuList() {
 function renderSettingsSection(key) {
   const back = '<button type="button" id="settings-back" class="btn-link" style="margin:0 0 10px 2px;">&larr; Kembali ke Pengaturan</button>';
   const sections = {
-    riwayat: '',
+    riwayat: '', ai: '', truck: '', team: '', biometric: '',
     baseline: (
       '<div class="card">' +
         '<div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">Atur Stok Awal</div><div class="card-subtitle">Titik awal perhitungan: pool Belum Repair, pool Siap Kirim, dan Reject</div></div></div>' +
@@ -3469,6 +3473,94 @@ new MutationObserver(function(){
  if(!w){w=document.createElement('div');w.className='kf-unduh';var g=body.querySelectorAll('.stat-grid');if(g.length)g[g.length-1].after(w);else body.prepend(w)}
  w.appendChild(btn);
 }).observe(document.getElementById('root'),{childList:true,subtree:true});
+})();
+</script>
+<script>
+(function(){
+var KB='mdp_wh_bio',KA='mdp_wh_ai';
+var h=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})};
+var f=function(x){return Number(x||0).toLocaleString('id-ID')};
+var ls=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
+var set=function(k,v){try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+var truk=[],trukAt=0;
+async function muatTruk(){trukAt=Date.now();var q=await sb.from('trucks').select('nopol').order('nopol');if(!q.error)truk=q.data.map(function(r){return r.nopol});var d=document.getElementById('wh-truk');if(d)d.innerHTML=opsi()}
+function opsi(){return truk.map(function(t){return '<option value="'+h(t)+'">'}).join('')}
+var bisa=function(){return !!(window.PublicKeyCredential&&navigator.credentials&&navigator.credentials.create)};
+var b64=function(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf)))};
+var acak=function(n){return crypto.getRandomValues(new Uint8Array(n))};
+var rec=function(){try{return JSON.parse(ls(KB))}catch(e){return null}};
+async function aktifkan(pw){
+ var u=await sb.auth.getUser();var email=u.data&&u.data.user&&u.data.user.email;
+ var c=await sb.auth.signInWithPassword({email:email||'',password:pw});
+ if(c.error)return alert('Password salah');
+ try{
+  var cr=await navigator.credentials.create({publicKey:{challenge:acak(32),rp:{name:'Monitor Pengiriman WH'},user:{id:acak(16),name:state.account.nama,displayName:state.account.nama},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});
+  set(KB,JSON.stringify({nama:state.account.nama,pw:btoa(unescape(encodeURIComponent(pw))),id:b64(cr.rawId)}));
+ }catch(e){alert('Sidik Jari / Face ID tidak jadi diaktifkan.')}
+}
+async function masukBio(){
+ var r=rec();if(!r)return;
+ try{
+  var id=Uint8Array.from(atob(r.id),function(c){return c.charCodeAt(0)});
+  await navigator.credentials.get({publicKey:{challenge:acak(32),allowCredentials:[{id:id,type:'public-key'}],userVerification:'required',timeout:60000}});
+  doLoginPassword(r.nama,decodeURIComponent(escape(atob(r.pw))));
+ }catch(e){alert('Verifikasi gagal. Masuk dengan password.')}
+}
+var box=document.createElement('div');box.className='card';var bagian='';
+var head=function(i,t,s){return '<div class="card-head"><div class="card-head-icon">'+i+'</div><div><div class="card-title">'+t+'</div><div class="card-subtitle">'+s+'</div></div></div>'};
+var baris=function(a,b,x){return '<div class="record-row"><div class="record-main"><div class="record-name">'+h(a)+'</div>'+(b?'<div class="record-meta small">'+h(b)+'</div>':'')+'</div>'+(x||'')+'</div>'};
+async function gambar(k){
+ if(k==='ai') box.innerHTML=head('&#10024;','AI Assist','Tanya jawab cepat data WH (berbasis kata kunci)')+'<button type="button" class="btn-review" data-a="ai" style="width:100%">'+(ls(KA)==='1'?'Sembunyikan':'Tampilkan')+' tombol AI Assist</button>';
+ else if(k==='biometric'){var r=rec();box.innerHTML=head('&#128272;','Sidik Jari / Face ID','Masuk cepat di perangkat ini')+(!bisa()?'<p>Perangkat atau browser ini tidak mendukung.</p>':r?'<div class="record-meta" style="margin-bottom:10px">Aktif untuk '+h(r.nama)+'</div><button type="button" class="btn-review" data-a="bio-mati" style="width:100%">Nonaktifkan</button>':'<div class="field"><label class="field-label">Password akun Anda</label><input type="password" class="field-input" id="f-pw"></div><button type="button" class="btn-review" data-a="bio-hidup" style="width:100%">Aktifkan</button><div class="record-meta small" style="margin-top:8px">Password disimpan di perangkat ini. Pakai hanya di perangkat pribadi.</div>')}
+ else if(k==='truck'){box.innerHTML=head('&#128666;','Daftar Nopol Truk','Sama dengan daftar di WS, muncul di menu Kirim')+'<div class="field"><label class="field-label">Nopol baru</label><input class="field-input" id="f-nopol" placeholder="B 1234 XYZ"></div><button type="button" class="btn-review" data-a="truk-tambah" style="width:100%;margin-bottom:10px">Tambah</button><div class="record-list" id="f-list">Memuat...</div>';await muatTruk();var l=box.querySelector('#f-list');if(l)l.innerHTML=truk.map(function(t){return baris(t,'','<button type="button" class="btn-link" data-a="truk-hapus" data-v="'+h(t)+'" style="width:auto">Hapus</button>')}).join('')||'Belum ada nopol.'}
+ else if(k==='team'){box.innerHTML=head('&#128101;','Anggota Tim','Semua orang yang terdaftar')+'<div class="record-list" id="f-list">Memuat...</div>';var q=await sb.from('profiles').select('nama,bagian').order('nama');var t=box.querySelector('#f-list');if(t)t.innerHTML=q.error?h(q.error.message):q.data.map(function(p){return baris(p.nama,p.bagian)}).join('')}
+}
+box.onclick=async function(e){
+ var b=e.target.closest('[data-a]');if(!b||isGuest())return;var a=b.dataset.a,r;
+ if(a==='ai'){set(KA,ls(KA)==='1'?null:'1');fab();gambar('ai')}
+ else if(a==='bio-hidup'){await aktifkan(box.querySelector('#f-pw').value);gambar('biometric')}
+ else if(a==='bio-mati'){set(KB,null);gambar('biometric')}
+ else if(a==='truk-tambah'){var v=box.querySelector('#f-nopol').value.trim().toUpperCase();if(!v)return;r=await sb.from('trucks').upsert({nopol:v},{onConflict:'nopol'});if(r.error)return alert('Gagal: '+r.error.message);gambar('truck')}
+ else if(a==='truk-hapus'){if(!confirm('Hapus '+b.dataset.v+'? Daftar di WS juga berubah.'))return;r=await sb.from('trucks').delete().eq('nopol',b.dataset.v);if(r.error)return alert('Gagal: '+r.error.message);gambar('truck')}
+};
+function jawab(t){
+ var q=t.toLowerCase(),ag=computeWhAggregates(),hari=todayISO();
+ var sum=function(a,k){return a.reduce(function(s,r){return s+(Number(r[k])||0)},0)};
+ var iniHari=function(a){return a.filter(function(r){return r.tanggal===hari})};
+ var c=ag.filter(function(x){return q.indexOf(String(x.nama).toLowerCase().replace(/^pt\.? */,''))>-1}).sort(function(a,b){return b.nama.length-a.nama.length})[0];
+ if(c)return c.nama+': belum repair '+f(c.stokBelumRepair)+', siap kirim '+f(c.stokSiapKirim)+', OS kirim '+f(c.osKirim)+' pcs.';
+ if(/reject/.test(q))return 'Reject hari ini '+f(sum(iniHari([].concat(state.htProses,state.repairProses,state.pengiriman)),'reject'))+' pcs.';
+ if(/\bos\b/.test(q))return 'Total OS kirim '+f(ag.reduce(function(s,x){return s+Math.max(x.osKirim,0)},0))+' pcs.';
+ if(/siap|stok/.test(q))return 'Siap kirim '+f(ag.reduce(function(s,x){return s+Math.max(x.stokSiapKirim,0)},0))+' pcs, belum repair '+f(ag.reduce(function(s,x){return s+Math.max(x.stokBelumRepair,0)},0))+' pcs.';
+ if(/masuk/.test(q))return 'Masuk hari ini '+f(sum(iniHari(state.wsKeluar.concat(state.wsSubcont)),'qty'))+' pcs.';
+ if(/kirim/.test(q))return 'Pengiriman hari ini '+f(sum(iniHari(state.pengiriman),'qty'))+' pcs.';
+ if(/\bht\b|kd/.test(q))return 'Palet di KD '+f(sum(state.htProses.filter(function(r){return !r.keluar}),'qty'))+' pcs.';
+ return 'Coba tanya: stok, OS, masuk, kirim, HT, reject, atau nama customer.';
+}
+var ai=document.createElement('button');ai.type='button';ai.className='ai-fab';ai.innerHTML='&#10024;';ai.style.cssText='right:17px;bottom:calc(154px + env(safe-area-inset-bottom));z-index:901';
+ai.onclick=function(){
+ var w=document.createElement('div');w.style.cssText='position:fixed;inset:0;z-index:970;background:rgba(14,24,64,.55);overflow:auto;padding:24px 14px';
+ w.innerHTML='<div class="card" style="max-width:520px;margin:0 auto">'+head('&#10024;','AI Assist','Data WH')+'<div id="ai-log" style="font-size:14px;line-height:1.6"></div><form><input class="field-input" placeholder="Contoh: stok, OS, nama customer" style="margin:10px 0"><button class="btn-review" style="width:100%">Tanya</button></form><button type="button" class="btn-link">Tutup</button></div>';
+ w.querySelector('.btn-link').onclick=function(){w.remove()};
+ w.querySelector('form').onsubmit=function(e){e.preventDefault();var i=w.querySelector('input');if(!i.value.trim())return;w.querySelector('#ai-log').insertAdjacentHTML('beforeend','<p><b>'+h(i.value)+'</b><br>'+h(jawab(i.value))+'</p>');i.value=''};
+ document.body.appendChild(w);
+};
+function fab(){var mau=ls(KA)==='1'&&state.account&&!isGuest();if(mau&&!ai.parentNode)document.body.appendChild(ai);if(!mau&&ai.parentNode)ai.remove()}
+var aktif='';
+function pantau(){
+ fab();
+ var n=document.getElementById('kirim-nopol');
+ if(n&&!n.getAttribute('list')){n.setAttribute('list','wh-truk');var d=document.createElement('datalist');d.id='wh-truk';d.innerHTML=opsi();n.after(d);if(Date.now()-trukAt>30000)muatTruk()}
+ var login=document.getElementById('login-btn');
+ if(login&&bisa()&&rec()&&!document.getElementById('wh-bio')){var b=document.createElement('button');b.type='button';b.id='wh-bio';b.className='login-guest-btn';b.innerHTML='&#128272; Masuk dengan Sidik Jari / Face ID';b.onclick=masukBio;login.after(b)}
+ var k=state.settingsSection;
+ if(!state.account||isGuest()||state.tab!=='pengaturan'||['ai','truck','team','biometric'].indexOf(k)<0){aktif='';if(box.parentNode)box.remove();return}
+ var el=document.querySelector('.settings-right')&&innerWidth>=960?document.querySelector('.settings-right'):document.querySelector('.tab-body');
+ if(el&&box.parentNode!==el)el.appendChild(box);
+ if(aktif!==k){aktif=k;gambar(k)}
+}
+new MutationObserver(pantau).observe(document.getElementById('root'),{childList:true,subtree:true});
+pantau();
 })();
 </script>
 </body>
